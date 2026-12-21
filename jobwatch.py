@@ -175,7 +175,9 @@ def parse_arbeitsagentur(raw):
         ref = j.get("refnr") or j.get("referenznummer") or j.get("hashId")
         if not ref:
             continue
-        title = j.get("titel") or j.get("stellenangebotsTitel") or j.get("beruf") or ""
+        title = (j.get("titel") or j.get("stellenangebotsTitel") or j.get("stellenbezeichnung")
+                 or next((v for k, v in j.items() if "titel" in k.lower() and isinstance(v, str)), None)
+                 or j.get("beruf") or "")
         place = j.get("arbeitsort") or (j.get("arbeitsorte") or [{}])[0] or {}
         loc = ", ".join(x for x in [place.get("ort"), place.get("land") or "Deutschland"] if x)
         url = j.get("externeUrl") or f"https://www.arbeitsagentur.de/jobsuche/jobdetail/{ref}"
@@ -195,14 +197,22 @@ def fetch_arbeitsagentur(board):
     })
     headers = {"X-API-Key": "jobboerse-jobsuche"}   # public key from the official docs
     last_error = None
-    for path in ("/pc/v6/jobs", "/pc/v4/app/jobs"):  # try the newest API first
+    for path in ("/pc/v4/jobs", "/pc/v6/jobs", "/pc/v4/app/jobs"):  # try each API version
         try:
             req = urllib.request.Request(f"{base}{path}?{params}",
                                          headers={**headers, "User-Agent": "android-job-watch/1.0"})
             with urllib.request.urlopen(req, timeout=30) as resp:
-                return parse_arbeitsagentur(resp.read().decode("utf-8"))
+                raw = resp.read().decode("utf-8")
+            jobs = parse_arbeitsagentur(raw)
+            if not jobs:
+                print(f"   Arbeitsagentur {path}: 0 jobs, answer starts with: {raw[:200]}")
+                last_error = RuntimeError("empty answer")
+                continue
+            return jobs
         except Exception as e:
             last_error = e
+    if isinstance(last_error, RuntimeError):
+        return []          # the API answered, there were just no jobs
     raise last_error
 
 
@@ -417,7 +427,9 @@ def collect_sources(config):
         if board["type"] == "arbeitnow":
             yield "Arbeitnow", (lambda b=board: fetch_arbeitnow(b)), True
         elif board["type"] == "arbeitsagentur":
-            yield "Arbeitsagentur", (lambda b=board: fetch_arbeitsagentur(b)), True
+            # The Bundesagentur already searched for "Android" on its side, and its
+            # API sometimes gives only the job category as title, so filter lightly.
+            yield "Arbeitsagentur", (lambda b=board: fetch_arbeitsagentur(b)), "light"
 
     alerts = config.get("email_alerts", {})
     if alerts.get("enabled") and alerts.get("sites"):
@@ -460,6 +472,8 @@ def main():
         rules = filters if apply_filters is True else light_filters
         found = [j for j in jobs if is_match(j, rules)]
         print(f"{name}: {len(jobs)} jobs checked, {len(found)} match")
+        if jobs and not found:
+            print("   examples of titles seen: " + " | ".join(j["title"][:50] for j in jobs[:3]))
 
         # A source we have never checked before: save its current jobs quietly,
         # so adding a new source does not flood you with old jobs.
