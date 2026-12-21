@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main          # always start from the newest version, also on "Re-run"
 
       - uses: actions/setup-python@v5
         with:
@@ -35,6 +37,22 @@ jobs:
         run: |
           git config user.name "job-watch-bot"
           git config user.email "job-watch-bot@users.noreply.github.com"
-          git add seen_jobs.json
-          git diff --cached --quiet || git commit -m "Update seen jobs"
-          git push
+          # Save our list aside, get the newest repo, then merge both lists.
+          # This way two runs never fight over the file.
+          for attempt in 1 2 3; do
+            cp seen_jobs.json /tmp/our_seen.json
+            git fetch origin main
+            git reset --hard origin/main
+            python - <<'EOF'
+          import json, os
+          ours = set(json.load(open("/tmp/our_seen.json")))
+          theirs = set(json.load(open("seen_jobs.json"))) if os.path.exists("seen_jobs.json") else set()
+          json.dump(sorted(ours | theirs), open("seen_jobs.json", "w"), indent=0)
+          EOF
+            git add seen_jobs.json
+            git diff --cached --quiet && exit 0
+            git commit -m "Update seen jobs"
+            git push && exit 0
+            sleep 5
+          done
+          exit 1
