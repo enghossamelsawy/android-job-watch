@@ -1,15 +1,59 @@
 {
   "filters": {
-    "title_must_have_any": ["android", "mobile engineer", "mobile developer", "kotlin"],
-    "title_must_not_have": ["intern", "working student", "werkstudent", "praktikum", "ios engineer", "ios developer"],
-    "location_must_have_any": ["germany", "deutschland", "munich", "münchen", "berlin", "hamburg", "remote", "europe", "emea"]
+    "title_must_have_any": [
+      "android",
+      "mobile engineer",
+      "mobile developer",
+      "mobile entwickler",
+      "kotlin"
+    ],
+    "title_must_not_have": [
+      "intern",
+      "working student",
+      "werkstudent",
+      "praktikum",
+      "ios engineer",
+      "ios developer"
+    ],
+    "location_must_have_any": [
+      "germany",
+      "deutschland",
+      "munich",
+      "münchen",
+      "berlin",
+      "hamburg",
+      "remote",
+      "europe",
+      "emea"
+    ]
   },
   "companies": [
-    { "name": "N26",            "ats": "greenhouse",      "slug": "n26" },
-    { "name": "Celonis",        "ats": "greenhouse",      "slug": "celonis" },
-    { "name": "HelloFresh",     "ats": "greenhouse",      "slug": "hellofresh" },
-    { "name": "SumUp",          "ats": "greenhouse",      "slug": "sumup" },
-    { "name": "Trade Republic", "ats": "greenhouse",      "slug": "traderepublicbank" },
-    { "name": "Delivery Hero",  "ats": "smartrecruiters", "slug": "DeliveryHero" }
-  ]
+    { "name": "N26", "ats": "greenhouse", "slug": "n26" },
+    { "name": "Celonis", "ats": "greenhouse", "slug": "celonis" },
+    { "name": "HelloFresh", "ats": "greenhouse", "slug": "hellofresh" },
+    { "name": "SumUp", "ats": "greenhouse", "slug": "sumup" },
+    { "name": "Trade Republic", "ats": "greenhouse", "slug": "traderepublicbank" },
+    { "name": "Delivery Hero", "ats": "smartrecruiters", "slug": "DeliveryHero" }
+  ],
+  "job_boards": [
+    {
+      "type": "arbeitnow",
+      "pages": 2
+    },
+    {
+      "type": "arbeitsagentur",
+      "search": "Android"
+    }
+  ],
+  "email_notifications": true,
+  "email_alerts": {
+    "enabled": true,
+    "sites": [
+      "linkedin",
+      "stepstone",
+      "indeed",
+      "xing"
+    ],
+    "days_back": 2
+  }
 }

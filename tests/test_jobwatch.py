@@ -46,6 +46,51 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(job["url"], "https://acme.jobs.personio.de/job/9")
 
 
+class BoardTests(unittest.TestCase):
+    def test_arbeitnow(self):
+        raw = json.dumps({"data": [
+            {"slug": "android-dev-123", "company_name": "Acme", "title": "Senior Android Developer (m/w/d)",
+             "remote": False, "url": "https://www.arbeitnow.com/jobs/companies/acme/android-dev-123",
+             "location": "Stuttgart", "created_at": 1797846015},
+            {"slug": "nl-1", "company_name": "NL Co", "title": "Android Developer", "remote": False,
+             "url": "https://www.arbeitnow.nl/jobs/companies/nl/nl-1", "location": "Amsterdam"}]})
+        jobs = jobwatch.parse_arbeitnow(raw)
+        self.assertEqual(jobs[0]["company"], "Acme (via Arbeitnow)")
+        self.assertTrue(jobwatch.is_match(jobs[0], FILTERS))       # Stuttgart, Germany
+        self.assertFalse(jobwatch.is_match(jobs[1], FILTERS))      # Amsterdam
+
+    def test_arbeitsagentur_old_and_new_field_names(self):
+        old = json.dumps({"stellenangebote": [{"refnr": "10000-1-S", "titel": "Android Entwickler (m/w/d)",
+                          "arbeitgeber": "Firma GmbH", "arbeitsort": {"ort": "München", "land": "Deutschland"}}]})
+        new = json.dumps({"stellenangebote": [{"referenznummer": "10000-2-S", "titel": "Kotlin Developer",
+                          "arbeitgeber": "X AG", "arbeitsorte": [{"ort": "Berlin"}]}]})
+        a = jobwatch.parse_arbeitsagentur(old)[0]
+        b = jobwatch.parse_arbeitsagentur(new)[0]
+        self.assertEqual(a["url"], "https://www.arbeitsagentur.de/jobsuche/jobdetail/10000-1-S")
+        self.assertEqual(b["location"], "Berlin, Deutschland")
+        self.assertTrue(jobwatch.is_match(a, FILTERS) and jobwatch.is_match(b, FILTERS))
+
+
+class EmailAlertTests(unittest.TestCase):
+    def test_linkedin_alert(self):
+        html = """
+        <a href="https://www.linkedin.com/comm/jobs/view/4012345678/?trackingId=abc&amp;refId=x"><img src="logo"></a>
+        <a href="https://www.linkedin.com/comm/jobs/view/4012345678/?trackingId=abc">Senior Android Engineer</a>
+        <a href="https://www.linkedin.com/comm/jobs/view/4099999999/?x=1">Android Developer - Kotlin</a>
+        <a href="https://www.linkedin.com/comm/jobs/search/?keywords=android">See all jobs</a>
+        """
+        p = jobwatch.EMAIL_PRESETS["linkedin"]["link"]
+        jobs = {j["key"]: j for j in jobwatch.parse_alert_email("linkedin", html, p)}
+        self.assertEqual(set(jobs), {"Linkedin:4012345678", "Linkedin:4099999999"})
+        self.assertEqual(jobs["Linkedin:4012345678"]["title"], "Senior Android Engineer")
+
+    def test_stepstone_and_indeed_links(self):
+        st = '<a href="https://www.stepstone.de/stellenangebote--Android-Developer-Muenchen-Firma--12345678-inline.html?x=1">Android Developer</a>'
+        ind = '<a href="https://de.indeed.com/rc/clk?jk=0123456789abcdef&amp;from=ja">Android Entwickler</a>'
+        self.assertEqual(jobwatch.parse_alert_email("stepstone", st, jobwatch.EMAIL_PRESETS["stepstone"]["link"])[0]["key"], "Stepstone:12345678")
+        self.assertEqual(jobwatch.parse_alert_email("indeed", ind, jobwatch.EMAIL_PRESETS["indeed"]["link"])[0]["key"], "Indeed:0123456789abcdef")
+
+
 class FilterTests(unittest.TestCase):
     def job(self, title, location):
         return jobwatch.make_job("C", 1, title, location, "")
@@ -59,6 +104,10 @@ class FilterTests(unittest.TestCase):
         self.assertFalse(jobwatch.is_match(self.job("Backend Engineer", "Berlin"), FILTERS))
         self.assertFalse(jobwatch.is_match(self.job("Android Engineer", "Singapore"), FILTERS))
         self.assertFalse(jobwatch.is_match(self.job("Werkstudent Android", "Berlin"), FILTERS))
+        self.assertFalse(jobwatch.is_match(self.job("Android Intern", "Berlin"), FILTERS))
+
+    def test_intern_does_not_block_international(self):
+        self.assertTrue(jobwatch.is_match(self.job("Android Engineer - International Payments", "Berlin"), FILTERS))
 
 
 class NewJobTests(unittest.TestCase):
@@ -71,13 +120,33 @@ class NewJobTests(unittest.TestCase):
         jobwatch.SEEN_FILE = os.path.join(self.tmp, "seen.json")
         self.orig_fetch = jobwatch.fetch_company
         self.orig_notify = jobwatch.notify
+        self.orig_boards = (jobwatch.fetch_arbeitnow, jobwatch.fetch_arbeitsagentur)
         self.sent = []
         jobwatch.notify = lambda jobs: self.sent.append(jobs)
+        self.board_jobs = []
+        jobwatch.fetch_arbeitnow = lambda b: self.board_jobs
+        jobwatch.fetch_arbeitsagentur = lambda b: []
+        os.environ.pop("GMAIL_USER", None)
 
     def tearDown(self):
         jobwatch.SEEN_FILE = self.orig_seen
         jobwatch.fetch_company = self.orig_fetch
         jobwatch.notify = self.orig_notify
+        jobwatch.fetch_arbeitnow, jobwatch.fetch_arbeitsagentur = self.orig_boards
+
+    def test_new_source_is_added_quietly(self):
+        old = jobwatch.make_job("N26", 1, "Android Engineer", "Berlin", "u1")
+        jobwatch.fetch_company = lambda c: [old]
+        jobwatch.main()                                   # first run
+        # Simulate: Arbeitnow was added to config later (remove its marker)
+        seen = set(json.load(open(jobwatch.SEEN_FILE))) - {"__source__:Arbeitnow"}
+        json.dump(sorted(seen), open(jobwatch.SEEN_FILE, "w"))
+        self.board_jobs = [jobwatch.make_job("Arbeitnow", "x1", "Android Dev", "Munich, Germany", "u")]
+        jobwatch.main()                                   # new source: quiet
+        self.assertEqual(self.sent, [])
+        self.board_jobs.append(jobwatch.make_job("Arbeitnow", "x2", "Senior Android Dev", "Berlin, Germany", "u"))
+        jobwatch.main()                                   # now a real new job: alert
+        self.assertEqual([j["key"] for j in self.sent[0]], ["Arbeitnow:x2"])
 
     def test_only_new_jobs_are_sent(self):
         old = jobwatch.make_job("N26", 1, "Android Engineer", "Berlin", "u1")

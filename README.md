@@ -51,6 +51,38 @@ that matches today.
 
 ---
 
+## Where the jobs come from
+
+| Source | How | Setup needed |
+|---|---|---|
+| **Company career pages** (`companies` in config) | Reads each company's hiring tool directly. Fastest. | none |
+| **Arbeitnow** (`job_boards`) | Free public feed of German jobs, refreshed every hour. | none |
+| **Bundesagentur für Arbeit** (`job_boards`) | Germany's official job search (Jobbörse), searched for "Android". | none |
+| **LinkedIn, StepStone, Indeed, XING** (`email_alerts`) | These sites block scrapers, so the bot reads the **job-alert emails** they send you. | Gmail app password + job alerts on each site (see below) |
+
+When you add a new source, the bot saves its current jobs quietly the first time.
+You only get messages about jobs that appear **after** that, so a new source never floods you with old jobs.
+
+### Turn on LinkedIn / StepStone / Indeed / XING
+
+1. **Create job alerts on each site**, using your own search (for example "Android Developer", Germany):
+   - LinkedIn: search jobs, then turn on **"Set alert"**. In the alert settings, choose **email** and **Daily**.
+   - StepStone, Indeed, XING: search, then **"Save search / Job alert"** with email.
+2. **Create a Gmail app password.** Google Account → Security → 2-Step Verification → **App passwords**.
+   Create one called "job watch" and copy the 16 letters.
+3. **Add 2 GitHub secrets:** `GMAIL_USER` (your Gmail address) and `GMAIL_APP_PASSWORD` (the 16 letters).
+
+Every hour, the bot reads the alert emails from the last 2 days (read-only, so they stay unread),
+takes out the job links, and sends you only the ones it hasn't sent before.
+Those sites already filter the jobs with your alert settings, so the bot only removes titles you never want (intern, Werkstudent, ...).
+
+Notes:
+- The email alerts are only as fast as the emails. LinkedIn sends them about **once a day**, so these arrive later than the company career pages.
+- Setting the Gmail secrets also turns on **email notifications**: new jobs come by email as well as on Telegram.
+  To get Telegram only, set `"email_notifications": false` in `config.json`.
+- To turn off a site, remove it from `"sites"` in `config.json`. To turn off all email reading, set `"enabled": false`.
+- If a site changes its email links, that site may stop finding jobs. The Actions log shows `LinkedIn emails: X jobs checked` for each run, so you can check.
+
 ## Add more companies
 
 Add a line to `companies` in `config.json`. You need two things: **which hiring tool** the company uses, and its **slug** (its short name inside that tool).

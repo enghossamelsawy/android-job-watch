@@ -139,6 +139,158 @@ def fetch_company(c):
 
 
 # ---------------------------------------------------------------------------
+# 2b. Job boards (many companies in one feed)
+# ---------------------------------------------------------------------------
+
+def parse_arbeitnow(raw):
+    data = json.loads(raw)
+    jobs = []
+    for j in data.get("data", []):
+        loc = j.get("location") or ""
+        if "arbeitnow.com/" in (j.get("url") or ""):   # .com = Germany (.nl = Netherlands)
+            loc += ", Germany"
+        if j.get("remote"):
+            loc += " (remote)"
+        title = f"{j.get('title', '')}"
+        job = make_job("Arbeitnow", j["slug"], title, loc, j.get("url"))
+        job["company"] = f"{j.get('company_name', '?')} (via Arbeitnow)"
+        jobs.append(job)
+    return jobs
+
+
+def fetch_arbeitnow(board):
+    jobs = []
+    for page in range(1, board.get("pages", 2) + 1):   # newest first, 300 per page
+        raw = http_get(f"https://www.arbeitnow.com/api/job-board-api?page={page}")
+        jobs += parse_arbeitnow(raw)
+    return jobs
+
+
+def parse_arbeitsagentur(raw):
+    """Bundesagentur für Arbeit. Field names differ a bit between API versions,
+    so we accept both the old and the new names."""
+    data = json.loads(raw)
+    jobs = []
+    for j in data.get("stellenangebote", []):
+        ref = j.get("refnr") or j.get("referenznummer") or j.get("hashId")
+        if not ref:
+            continue
+        title = j.get("titel") or j.get("stellenangebotsTitel") or j.get("beruf") or ""
+        place = j.get("arbeitsort") or (j.get("arbeitsorte") or [{}])[0] or {}
+        loc = ", ".join(x for x in [place.get("ort"), place.get("land") or "Deutschland"] if x)
+        url = j.get("externeUrl") or f"https://www.arbeitsagentur.de/jobsuche/jobdetail/{ref}"
+        job = make_job("Arbeitsagentur", ref, title, loc, url)
+        job["company"] = f"{j.get('arbeitgeber', '?')} (via Arbeitsagentur)"
+        jobs.append(job)
+    return jobs
+
+
+def fetch_arbeitsagentur(board):
+    base = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service"
+    params = urllib.parse.urlencode({
+        "was": board.get("search", "Android"),
+        "angebotsart": 1,             # 1 = normal job (no internships / Ausbildung)
+        "veroeffentlichtseit": 7,     # published in the last 7 days
+        "size": 100,
+    })
+    headers = {"X-API-Key": "jobboerse-jobsuche"}   # public key from the official docs
+    last_error = None
+    for path in ("/pc/v6/jobs", "/pc/v4/app/jobs"):  # try the newest API first
+        try:
+            req = urllib.request.Request(f"{base}{path}?{params}",
+                                         headers={**headers, "User-Agent": "android-job-watch/1.0"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return parse_arbeitsagentur(resp.read().decode("utf-8"))
+        except Exception as e:
+            last_error = e
+    raise last_error
+
+
+# ---------------------------------------------------------------------------
+# 2c. Job-alert emails (LinkedIn, StepStone, Indeed, ...)
+#     These sites have no public feed and block scraping, so we read the alert
+#     emails they send you. Needs GMAIL_USER + GMAIL_APP_PASSWORD.
+# ---------------------------------------------------------------------------
+
+EMAIL_PRESETS = {
+    "linkedin":  {"from": "jobalerts-noreply@linkedin.com",
+                  "link": r"https?://(?:[a-z]+\.)?linkedin\.com/(?:comm/)?jobs/view/(\d+)"},
+    "stepstone": {"from": "stepstone",
+                  "link": r"https?://www\.stepstone\.de/stellenangebote--[^\s\"'<>]*?--(\d+)-[^\s\"'<>]*?\.html"},
+    "indeed":    {"from": "indeed",
+                  "link": r"https?://[a-z.]*indeed\.com/[^\s\"'<>]*?jk=([0-9a-f]{16})"},
+    "xing":      {"from": "xing",
+                  "link": r"https?://www\.xing\.com/(?:m/)?jobs/[^\s\"'<>]*?-(\d{6,})"},
+}
+
+
+def clean_text(html_fragment):
+    import html as htmllib
+    import re
+    text = re.sub(r"<[^>]+>", " ", html_fragment)
+    return re.sub(r"\s+", " ", htmllib.unescape(text)).strip()
+
+
+def parse_alert_email(site, html_body, link_pattern):
+    """Find every job link in one alert email. The link's text is used as title."""
+    import re
+    jobs = {}
+    for m in re.finditer(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', html_body, re.S | re.I):
+        href = m.group(1).replace("&amp;", "&")
+        found = re.search(link_pattern, href)
+        if not found:
+            continue
+        job_id = found.group(1)
+        text = clean_text(m.group(2))
+        old = jobs.get(job_id)
+        # one job usually has several links (logo, title, button): keep the best text
+        if old is None or (len(text) > len(old["title"]) and len(text) < 150):
+            jobs[job_id] = make_job(site.capitalize(), job_id, text, "", found.group(0))
+    # Plain-text emails: links without <a> tags
+    for found in re.finditer(link_pattern, html_body):
+        jobs.setdefault(found.group(1), make_job(site.capitalize(), found.group(1), "", "", found.group(0)))
+    for j in jobs.values():
+        j["title"] = j["title"] or "(open link for details)"
+        j["company"] = f"{site.capitalize()} alert"
+    return list(jobs.values())
+
+
+def fetch_email_alerts(sites, days_back=2):
+    import email
+    import imaplib
+    user = os.environ.get("GMAIL_USER")
+    app_password = os.environ.get("GMAIL_APP_PASSWORD")
+    if not (user and app_password):
+        raise RuntimeError("GMAIL_USER / GMAIL_APP_PASSWORD not set")
+
+    since = (__import__("datetime").date.today()
+             - __import__("datetime").timedelta(days=days_back)).strftime("%d-%b-%Y")
+    results = {}
+    with imaplib.IMAP4_SSL("imap.gmail.com") as imap:
+        imap.login(user, app_password)
+        # read-only: your emails stay unread. "All Mail" also finds alerts that a
+        # Gmail filter moved out of the inbox; its name depends on Gmail's language.
+        for folder in ('"[Gmail]/All Mail"', '"[Gmail]/Alle Nachrichten"', "INBOX"):
+            if imap.select(folder, readonly=True)[0] == "OK":
+                break
+        for site in sites:
+            preset = EMAIL_PRESETS[site]
+            _, ids = imap.search(None, "FROM", f'"{preset["from"]}"', "SINCE", since)
+            jobs = []
+            for msg_id in ids[0].split():
+                _, parts = imap.fetch(msg_id, "(RFC822)")
+                msg = email.message_from_bytes(parts[0][1])
+                for part in msg.walk():
+                    if part.get_content_type() in ("text/html", "text/plain"):
+                        body = part.get_payload(decode=True)
+                        if body:
+                            charset = part.get_content_charset() or "utf-8"
+                            jobs += parse_alert_email(site, body.decode(charset, "replace"), preset["link"])
+            results[site] = jobs
+    return results
+
+
+# ---------------------------------------------------------------------------
 # 3. Filter: is this job interesting for me?
 # ---------------------------------------------------------------------------
 
@@ -148,7 +300,9 @@ def is_match(job, filters):
 
     if not any(word in title for word in filters["title_must_have_any"]):
         return False
-    if any(word in title for word in filters.get("title_must_not_have", [])):
+    # whole words only, so "intern" does not block "international"
+    import re
+    if any(re.search(rf"\b{re.escape(word)}\b", title) for word in filters.get("title_must_not_have", [])):
         return False
     wanted_places = filters.get("location_must_have_any", [])
     if wanted_places and not any(place in location for place in wanted_places):
@@ -180,7 +334,8 @@ def format_message(new_jobs):
     lines = [f"🤖 {len(new_jobs)} new Android job(s):", ""]
     for j in new_jobs:
         lines.append(f"• {j['company']}: {j['title']}")
-        lines.append(f"  📍 {j['location']}")
+        if j["location"]:
+            lines.append(f"  📍 {j['location']}")
         lines.append(f"  🔗 {j['url']}")
         lines.append("")
     return "\n".join(lines)
@@ -198,7 +353,12 @@ def send_telegram(text):
     return True
 
 
+EMAIL_NOTIFICATIONS = True   # set from config.json ("email_notifications")
+
+
 def send_email(text, count):
+    if not EMAIL_NOTIFICATIONS:
+        return False
     user = os.environ.get("GMAIL_USER")
     app_password = os.environ.get("GMAIL_APP_PASSWORD")
     to = os.environ.get("EMAIL_TO") or user
@@ -231,28 +391,75 @@ def notify(new_jobs):
 # 6. Main: put it all together
 # ---------------------------------------------------------------------------
 
+def collect_sources(config):
+    """Yield (source_name, list_of_jobs, apply_filters) for every source in config.
+    A source that fails is skipped with a warning; the others still run."""
+    for company in config.get("companies", []):
+        yield company["name"], (lambda c=company: fetch_company(c)), True
+
+    for board in config.get("job_boards", []):
+        if board.get("enabled", True) is False:
+            continue
+        if board["type"] == "arbeitnow":
+            yield "Arbeitnow", (lambda b=board: fetch_arbeitnow(b)), True
+        elif board["type"] == "arbeitsagentur":
+            yield "Arbeitsagentur", (lambda b=board: fetch_arbeitsagentur(b)), True
+
+    alerts = config.get("email_alerts", {})
+    if alerts.get("enabled") and alerts.get("sites"):
+        if not (os.environ.get("GMAIL_USER") and os.environ.get("GMAIL_APP_PASSWORD")):
+            print("ℹ️  Email alerts skipped: add GMAIL_USER and GMAIL_APP_PASSWORD secrets to use them.")
+        else:
+            try:
+                by_site = fetch_email_alerts(alerts["sites"], alerts.get("days_back", 2))
+            except Exception as e:
+                print(f"⚠️  Email alerts: could not read Gmail ({e})")
+                by_site = {}
+            for site, jobs in by_site.items():
+                # The site already filtered these with your alert settings,
+                # so we only drop the titles you never want (intern, ...).
+                yield f"{site.capitalize()} emails", (lambda j=jobs: j), "light"
+
+
 def main():
     with open(CONFIG_FILE, encoding="utf-8") as f:
         config = json.load(f)
 
+    global EMAIL_NOTIFICATIONS
+    EMAIL_NOTIFICATIONS = config.get("email_notifications", True)
+
     seen = load_seen()
     first_run = seen is None
     seen = seen or set()
+    filters = config["filters"]
+    light_filters = {"title_must_have_any": [""],
+                     "title_must_not_have": filters.get("title_must_not_have", []),
+                     "location_must_have_any": []}
 
-    matches = []
-    for company in config["companies"]:
+    matches, quiet_keys, ready_sources = [], set(), set()
+    for name, fetch, apply_filters in collect_sources(config):
         try:
-            jobs = fetch_company(company)
+            jobs = fetch()
         except Exception as e:
-            print(f"⚠️  {company['name']}: could not fetch ({e})")
+            print(f"⚠️  {name}: could not fetch ({e})")
             continue
-        found = [j for j in jobs if is_match(j, config["filters"])]
-        print(f"{company['name']}: {len(jobs)} jobs checked, {len(found)} match")
+        rules = filters if apply_filters is True else light_filters
+        found = [j for j in jobs if is_match(j, rules)]
+        print(f"{name}: {len(jobs)} jobs checked, {len(found)} match")
+
+        # A source we have never checked before: save its current jobs quietly,
+        # so adding a new source does not flood you with old jobs.
+        marker = f"__source__:{name}"
+        ready_sources.add(marker)
+        if marker not in seen and "--alert-on-first-run" not in sys.argv:
+            quiet_keys |= {j["key"] for j in found}
+            if not first_run:
+                print(f"   (new source: saved {len(found)} current jobs quietly)")
         matches += found
 
     # Same job can appear twice (e.g. SmartRecruiters "android" + "mobile" search)
     unique = {j["key"]: j for j in matches}
-    new_jobs = [j for k, j in unique.items() if k not in seen]
+    new_jobs = [j for k, j in unique.items() if k not in seen and k not in quiet_keys]
 
     if first_run and "--alert-on-first-run" not in sys.argv:
         print(f"First run: saved {len(unique)} current matches. You will be alerted about NEW ones from now on.")
@@ -261,7 +468,7 @@ def main():
     else:
         print("No new jobs.")
 
-    save_seen(seen | set(unique))
+    save_seen(seen | set(unique) | ready_sources)
 
 
 if __name__ == "__main__":
