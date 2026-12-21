@@ -91,6 +91,26 @@ class EmailAlertTests(unittest.TestCase):
         self.assertEqual(jobwatch.parse_alert_email("indeed", ind, jobwatch.EMAIL_PRESETS["indeed"]["link"])[0]["key"], "Indeed:0123456789abcdef")
 
 
+class MessageTests(unittest.TestCase):
+    def test_same_job_in_two_countries_is_one_line(self):
+        a = jobwatch.make_job("Doit", "1", "Android Developer - AI Finance Agent", "Germany (remote)", "u1")
+        b = jobwatch.make_job("Doit", "2", "Android Developer - AI Finance Agent", "Austria (remote)", "u2")
+        text = jobwatch.format_message([a, b])
+        self.assertIn("1 Android job(s)", text)
+        self.assertIn("Germany (remote) · Austria (remote)", text)
+
+
+class EmailFilterTests(unittest.TestCase):
+    def test_linkedin_suggestions_are_removed(self):
+        rules = {**FILTERS, "location_must_have_any": []}
+        mk = lambda t: jobwatch.make_job("Linkedin", 1, t, "", "u")
+        for t in ["Software Engineer", "Software Developer Java / Spring Boot", "(open link for details)"]:
+            self.assertFalse(jobwatch.is_match(mk(t), rules), t)
+        for t in ["Android Engineer - 100% Remote", "Software Engineer Mobile Application  Android (m/w/d)",
+                  "Android Entwickler* #11264", "Senior Mobile Engineer"]:
+            self.assertTrue(jobwatch.is_match(mk(t), rules), t)
+
+
 class FilterTests(unittest.TestCase):
     def job(self, title, location):
         return jobwatch.make_job("C", 1, title, location, "")
@@ -168,7 +188,7 @@ class NewJobTests(unittest.TestCase):
         jobwatch.urllib.request.urlopen = lambda url, body=None, timeout=0: calls.append(body)
         os.environ.update(TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1")
         try:
-            jobs = [jobwatch.make_job("C", i, "Senior Android Engineer " * 3, "Berlin", "https://x/" + "y" * 60)
+            jobs = [jobwatch.make_job("C", i, f"Senior Android Engineer {i} " * 3, "Berlin", "https://x/" + "y" * 60)
                     for i in range(60)]
             jobwatch.send_telegram(jobwatch.format_message(jobs))
         finally:

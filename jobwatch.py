@@ -343,7 +343,22 @@ def save_seen(keys):
 # 5. Notifications (Telegram and/or email). Configure with env variables.
 # ---------------------------------------------------------------------------
 
+def merge_same_job(jobs):
+    """Some companies post one job per country. Show it once, with all places."""
+    merged = {}
+    for j in jobs:
+        k = (j["company"], " ".join(j["title"].lower().split()))
+        if k in merged:
+            m = merged[k]
+            if j["location"] and j["location"] not in m["location"]:
+                m["location"] = f"{m['location']} · {j['location']}" if m["location"] else j["location"]
+        else:
+            merged[k] = dict(j)
+    return list(merged.values())
+
+
 def format_message(new_jobs):
+    new_jobs = merge_same_job(new_jobs)
     lines = [f"🤖 {len(new_jobs)} Android job(s):", ""]
     for j in new_jobs:
         lines.append(f"• {j['company']}: {j['title']}")
@@ -445,9 +460,9 @@ def collect_sources(config):
                 print(f"⚠️  Email alerts: could not read Gmail ({e})")
                 by_site = {}
             for site, jobs in by_site.items():
-                # The site already filtered these with your alert settings,
-                # so we only drop the titles you never want (intern, ...).
-                yield f"{site.capitalize()} emails", (lambda j=jobs: j), "light"
+                # Emails have no location, so only the title rules are used.
+                # (LinkedIn also mixes in "suggested" jobs, which the title check removes.)
+                yield f"{site.capitalize()} emails", (lambda j=jobs: j), "title_only"
 
 
 def main():
@@ -472,7 +487,12 @@ def main():
         except Exception as e:
             print(f"⚠️  {name}: could not fetch ({e})")
             continue
-        rules = filters if apply_filters is True else light_filters
+        if apply_filters is True:
+            rules = filters
+        elif apply_filters == "title_only":
+            rules = {**filters, "location_must_have_any": []}
+        else:
+            rules = light_filters
         found = [j for j in jobs if is_match(j, rules)]
         print(f"{name}: {len(jobs)} jobs checked, {len(found)} match")
         if jobs and not found:
