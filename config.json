@@ -13,12 +13,21 @@
       "werkstudent",
       "praktikum",
       "ios engineer",
-      "ios developer"
+      "ios developer",
+      "backend",
+      "php",
+      "product manager",
+      "react native",
+      "flutter",
+      "freelance",
+      "qa engineer",
+      "test engineer",
+      "sales",
+      "recruiter"
     ],
     "location_must_have_any": [
       "germany",
       "deutschland",
-      "remote",
       "europe",
       "emea",
       "munich",

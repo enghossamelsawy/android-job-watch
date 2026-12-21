@@ -106,6 +106,22 @@ class FilterTests(unittest.TestCase):
         self.assertFalse(jobwatch.is_match(self.job("Werkstudent Android", "Berlin"), FILTERS))
         self.assertFalse(jobwatch.is_match(self.job("Android Intern", "Berlin"), FILTERS))
 
+    def test_real_examples_from_first_send_all(self):
+        keep = [("Android Developer - AI Finance Agent", "Germany (remote)"),
+                ("Senior Software Engineer Android (Kotlin) (F/M/D)", "Munich Hybrid (NavVis GmbH)"),
+                ("Senior Android Engineer - Kotlin (m/f/d)", "Berlin (remote)"),
+                ("Senior Android Engineer", "Remote")]
+        drop = [("Android Software Engineer - AI Neobank App", "United States (remote)"),
+                ("Senior Android Engineer - Poland (m/f/d)", "Krakow, Poland (remote)"),
+                ("Product Manager – Android Ecosystem & Partnership", "Munich Office"),
+                ("Freelance Senior Backend Engineer - Kotlin (m/f/d)", "Berlin (remote)"),
+                ("PHP Entwickler (gn) für ein modernes MDM (iOS & Android)", "Remote"),
+                ("Mobile Engineer, React Native (m/w/d)", "Remote")]
+        for t, l in keep:
+            self.assertTrue(jobwatch.is_match(self.job(t, l), FILTERS), (t, l))
+        for t, l in drop:
+            self.assertFalse(jobwatch.is_match(self.job(t, l), FILTERS), (t, l))
+
     def test_intern_does_not_block_international(self):
         self.assertTrue(jobwatch.is_match(self.job("Android Engineer - International Payments", "Berlin"), FILTERS))
 

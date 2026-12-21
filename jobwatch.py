@@ -316,7 +316,10 @@ def is_match(job, filters):
         return False
     wanted_places = filters.get("location_must_have_any", [])
     if wanted_places and not any(place in location for place in wanted_places):
-        return False
+        # Plain "Remote" with no country at all is allowed. "Vietnam (remote)" is not.
+        leftover = re.sub(r"\b(remote|anywhere|worldwide|home ?office|fully)\b|[()\-–,/|]", " ", location)
+        if leftover.strip():
+            return False
     return True
 
 
