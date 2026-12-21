@@ -2,7 +2,10 @@ name: Android Job Watch
 
 on:
   schedule:
-    - cron: "7 * * * *"     # every hour at minute 7 (UTC). Change to "*/30 * * * *" for every 30 min.
+    # GitHub uses UTC time. This wakes up every hour from 06:07 to 18:07 UTC
+    # (covers 08:00-19:00 Berlin in both winter and summer time). The first step
+    # below then only lets it run at 08, 10, 12, 14, 16 and 18 o'clock Berlin time.
+    - cron: "7 6-18 * * *"
   workflow_dispatch:         # adds a "Run workflow" button so you can test it by hand
     inputs:
       send_all_current:
@@ -21,18 +24,36 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
+      - name: Is it time? (every 2 hours, 08:00-19:00 Berlin)
+        id: gate
+        run: |
+          HOUR=$(TZ=Europe/Berlin date +%H)
+          HOUR=$((10#$HOUR))
+          echo "Berlin time: $(TZ=Europe/Berlin date +%H:%M)"
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "Started by hand: always run."; echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ $HOUR -ge 8 ] && [ $HOUR -le 18 ] && [ $((HOUR % 2)) -eq 0 ]; then
+            echo "Scheduled time: run."; echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Not one of the 2-hour slots: skip."; echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
         with:
           ref: main          # always start from the newest version, also on "Re-run"
 
       - uses: actions/setup-python@v5
+        if: steps.gate.outputs.run == 'true'
         with:
           python-version: "3.12"
 
       - name: Install JobSpy
+        if: steps.gate.outputs.run == 'true'
         run: pip install python-jobspy || echo "JobSpy could not be installed; LinkedIn/Indeed search will be skipped"
 
       - name: Check for new jobs
+        if: steps.gate.outputs.run == 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -44,6 +65,7 @@ jobs:
           if [ "$SEND_ALL" = "true" ]; then python jobwatch.py --send-all-current; else python jobwatch.py; fi
 
       - name: Save what we have seen
+        if: steps.gate.outputs.run == 'true'
         run: |
           git config user.name "job-watch-bot"
           git config user.email "job-watch-bot@users.noreply.github.com"

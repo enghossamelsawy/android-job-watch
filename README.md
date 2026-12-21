@@ -1,12 +1,12 @@
 # Android Job Watch
 
-Checks company career pages every hour and sends you a **Telegram message** (or an email)
+Checks company career pages every 2 hours (08:00-19:00) and sends you a **Telegram message** (or an email)
 when a **new** Android job appears. It's free, runs on GitHub, and needs no server.
 
 ## How it works (simple version)
 
 1. `config.json` lists the companies and what you are looking for.
-2. Every hour, GitHub runs `jobwatch.py`.
+2. Every 2 hours between 08:00 and 19:00, GitHub runs `jobwatch.py`.
 3. The script downloads each company's job list from its hiring tool (Greenhouse, Lever, ...).
 4. It keeps only jobs that match your filters (for example "android" in the title, Germany or remote).
 5. It compares them with `seen_jobs.json`. Any job not in that file is **new**, so you get a message.
@@ -117,14 +117,16 @@ Edit `filters` in `config.json`. All checks are case-insensitive "contains" chec
 - `title_must_not_have`: the job is skipped if the title has any of these.
 - `location_must_have_any`: the location needs at least one of these. Use `[]` to accept any location.
 
-## Check more often
+## When it runs
 
-In `.github/workflows/jobwatch.yml`, change the `cron` line:
-- every hour: `7 * * * *`
-- every 30 minutes: `*/30 * * * *`
-- every 15 minutes: `*/15 * * * *`
+Automatically **every 2 hours from 08:00 to 19:00 Berlin time**: at 08, 10, 12, 14, 16 and 18 o'clock,
+every day. Winter and summer time are handled automatically.
 
-Note: GitHub's schedule is not exact. Runs can start a few minutes late, especially at busy times.
+To change the hours, edit the line `[ $HOUR -ge 8 ] && [ $HOUR -le 18 ] && [ $((HOUR % 2)) -eq 0 ]`
+in `.github/workflows/jobwatch.yml`. For example, remove `&& [ $((HOUR % 2)) -eq 0 ]` to run every hour.
+
+In the **Actions** tab, automatic runs are labeled "Scheduled". Runs outside the time slots show up there too,
+but finish in a few seconds and skip everything. That's normal. GitHub can start runs 5-15 minutes late.
 
 ## Run the tests
 
