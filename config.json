@@ -124,6 +124,29 @@
     {
       "type": "arbeitsagentur",
       "search": "Android"
+    },
+    {
+      "type": "jobspy",
+      "sites": [
+        "linkedin",
+        "indeed"
+      ],
+      "hours_old": 24,
+      "results_wanted": 50,
+      "searches": [
+        {
+          "term": "Android",
+          "location": "Germany"
+        },
+        {
+          "term": "Android",
+          "location": "Austria"
+        },
+        {
+          "term": "Android",
+          "location": "Switzerland"
+        }
+      ]
     }
   ],
   "email_notifications": true,

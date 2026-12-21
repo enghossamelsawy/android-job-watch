@@ -29,6 +29,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install JobSpy
+        run: pip install python-jobspy || echo "JobSpy could not be installed; LinkedIn/Indeed search will be skipped"
+
       - name: Check for new jobs
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

@@ -58,6 +58,7 @@ that matches today.
 | **Company career pages** (`companies` in config) | Reads each company's hiring tool directly. Fastest. | none |
 | **Arbeitnow** (`job_boards`) | Free public feed of German jobs, refreshed every hour. | none |
 | **Bundesagentur für Arbeit** (`job_boards`) | Germany's official job search (Jobbörse), searched for "Android". | none |
+| **LinkedIn + Indeed search via JobSpy** (`job_boards`, type `jobspy`) | Searches LinkedIn and Indeed for "Android" in Germany, Austria and Switzerland every hour, without logging in. Those sites sometimes block it; then that run just skips it. | none |
 | **LinkedIn, StepStone, Indeed, XING** (`email_alerts`) | These sites block scrapers, so the bot reads the **job-alert emails** they send you. | Gmail app password + job alerts on each site (see below) |
 
 When you add a new source, the bot saves its current jobs quietly the first time.

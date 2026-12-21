@@ -217,6 +217,57 @@ def fetch_arbeitsagentur(board):
 
 
 # ---------------------------------------------------------------------------
+# 2b2. JobSpy: searches LinkedIn and Indeed directly (no login).
+#      Faster than the alert emails, but those sites sometimes block it.
+#      If that happens, the run just skips it and the emails are the backup.
+# ---------------------------------------------------------------------------
+
+JOBSPY_ID_PREFIX = {"linkedin": ("li-", "Linkedin"), "indeed": ("in-", "Indeed")}
+
+
+def _clean(value):
+    """pandas gives NaN (a float) for empty cells; turn those into ''."""
+    if value is None or (isinstance(value, float) and value != value):
+        return ""
+    return str(value)
+
+
+def parse_jobspy_rows(site, rows):
+    prefix, key_name = JOBSPY_ID_PREFIX.get(site, ("", site.capitalize()))
+    jobs = []
+    for r in rows:
+        raw_id = _clean(r.get("id")) or _clean(r.get("job_url"))
+        job_id = raw_id[len(prefix):] if prefix and raw_id.startswith(prefix) else raw_id
+        loc = _clean(r.get("location"))
+        if str(r.get("is_remote")).lower() == "true" and "remote" not in loc.lower():
+            loc = f"{loc} (remote)".strip()
+        # same key as the alert emails, so one job is never sent twice
+        job = make_job(key_name, job_id, _clean(r.get("title")), loc, _clean(r.get("job_url")))
+        job["company"] = f"{_clean(r.get('company')) or '?'} (via {key_name})"
+        jobs.append(job)
+    return jobs
+
+
+def fetch_jobspy(site, board):
+    from jobspy import scrape_jobs   # installed by the workflow (pip install python-jobspy)
+    jobs = []
+    for search in board.get("searches", [{"term": "Android", "location": "Germany"}]):
+        kwargs = dict(
+            site_name=[site],
+            search_term=search["term"],
+            location=search["location"],
+            results_wanted=board.get("results_wanted", 50),
+            hours_old=board.get("hours_old", 24),
+            verbose=0,
+        )
+        if site == "indeed":
+            kwargs["country_indeed"] = search.get("country_indeed", search["location"])
+        df = scrape_jobs(**kwargs)
+        jobs += parse_jobspy_rows(site, df.to_dict("records"))
+    return jobs
+
+
+# ---------------------------------------------------------------------------
 # 2c. Job-alert emails (LinkedIn, StepStone, Indeed, ...)
 #     These sites have no public feed and block scraping, so we read the alert
 #     emails they send you. Needs GMAIL_USER + GMAIL_APP_PASSWORD.
@@ -444,6 +495,10 @@ def collect_sources(config):
             continue
         if board["type"] == "arbeitnow":
             yield "Arbeitnow", (lambda b=board: fetch_arbeitnow(b)), True
+        elif board["type"] == "jobspy":
+            # one source per site: if LinkedIn blocks us, Indeed still runs
+            for site in board.get("sites", ["linkedin", "indeed"]):
+                yield f"{site.capitalize()} (JobSpy)", (lambda s=site, b=board: fetch_jobspy(s, b)), True
         elif board["type"] == "arbeitsagentur":
             # The Bundesagentur already searched for "Android" on its side, and its
             # API sometimes gives only the job category as title, so filter lightly.

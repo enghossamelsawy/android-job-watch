@@ -91,6 +91,25 @@ class EmailAlertTests(unittest.TestCase):
         self.assertEqual(jobwatch.parse_alert_email("indeed", ind, jobwatch.EMAIL_PRESETS["indeed"]["link"])[0]["key"], "Indeed:0123456789abcdef")
 
 
+class JobSpyTests(unittest.TestCase):
+    def test_rows_get_same_keys_as_alert_emails(self):
+        rows = [{"id": "li-4503958207", "job_url": "https://www.linkedin.com/jobs/view/4503958207",
+                 "title": "Android Engineer", "company": "Acme", "location": "Munich, Bavaria, Germany", "is_remote": True},
+                {"id": "in-54803ee6fd78d375", "job_url": "https://de.indeed.com/viewjob?jk=54803ee6fd78d375",
+                 "title": "Android Developer", "company": float("nan"), "location": "Berlin, Germany", "is_remote": float("nan")}]
+        li = jobwatch.parse_jobspy_rows("linkedin", rows[:1])[0]
+        ind = jobwatch.parse_jobspy_rows("indeed", rows[1:])[0]
+        self.assertEqual(li["key"], "Linkedin:4503958207")          # same as the LinkedIn email key
+        self.assertEqual(li["location"], "Munich, Bavaria, Germany (remote)")
+        self.assertEqual(ind["key"], "Indeed:54803ee6fd78d375")      # same as the Indeed email key
+        self.assertEqual(ind["company"], "? (via Indeed)")           # empty company does not crash
+
+    def test_one_blocked_site_does_not_stop_the_others(self):
+        board = {"type": "jobspy", "sites": ["linkedin", "indeed"], "searches": [{"term": "Android", "location": "Germany"}]}
+        names = [n for n, _, _ in jobwatch.collect_sources({"companies": [], "job_boards": [board]})]
+        self.assertEqual(names, ["Linkedin (JobSpy)", "Indeed (JobSpy)"])
+
+
 class MessageTests(unittest.TestCase):
     def test_same_job_in_two_countries_is_one_line(self):
         a = jobwatch.make_job("Doit", "1", "Android Developer - AI Finance Agent", "Germany (remote)", "u1")
@@ -162,6 +181,8 @@ class NewJobTests(unittest.TestCase):
         self.board_jobs = []
         jobwatch.fetch_arbeitnow = lambda b: self.board_jobs
         jobwatch.fetch_arbeitsagentur = lambda b: []
+        self.orig_jobspy = jobwatch.fetch_jobspy
+        jobwatch.fetch_jobspy = lambda site, b: []
         os.environ.pop("GMAIL_USER", None)
 
     def tearDown(self):
@@ -169,6 +190,7 @@ class NewJobTests(unittest.TestCase):
         jobwatch.fetch_company = self.orig_fetch
         jobwatch.notify = self.orig_notify
         jobwatch.fetch_arbeitnow, jobwatch.fetch_arbeitsagentur = self.orig_boards
+        jobwatch.fetch_jobspy = self.orig_jobspy
 
     def test_send_all_current_button(self):
         a = jobwatch.make_job("N26", 1, "Android Engineer", "Berlin", "u1")
