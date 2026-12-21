@@ -2,10 +2,10 @@ name: Android Job Watch
 
 on:
   schedule:
-    # GitHub uses UTC time. This wakes up every hour from 06:07 to 18:07 UTC
-    # (covers 08:00-19:00 Berlin in both winter and summer time). The first step
+    # GitHub uses UTC time. This wakes up every hour from 06:23 to 18:23 UTC
+    # (minute 23: less busy than the start of the hour; covers 08:00-19:00 Berlin in both winter and summer time). The first step
     # below then only lets it run at 08, 10, 12, 14, 16 and 18 o'clock Berlin time.
-    - cron: "7 6-18 * * *"
+    - cron: "23 6-18 * * *"
   workflow_dispatch:         # adds a "Run workflow" button so you can test it by hand
     inputs:
       send_all_current:

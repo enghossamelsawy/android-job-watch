@@ -119,7 +119,7 @@ Edit `filters` in `config.json`. All checks are case-insensitive "contains" chec
 
 ## When it runs
 
-Automatically **every 2 hours from 08:00 to 19:00 Berlin time**: at 08, 10, 12, 14, 16 and 18 o'clock,
+Automatically **every 2 hours from 08:00 to 19:00 Berlin time**: at about 08:23, 10:23, 12:23, 14:23, 16:23 and 18:23,
 every day. Winter and summer time are handled automatically.
 
 To change the hours, edit the line `[ $HOUR -ge 8 ] && [ $HOUR -le 18 ] && [ $((HOUR % 2)) -eq 0 ]`
