@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "7 * * * *"     # every hour at minute 7 (UTC). Change to "*/30 * * * *" for every 30 min.
   workflow_dispatch:         # adds a "Run workflow" button so you can test it by hand
+    inputs:
+      send_all_current:
+        description: "Send me ALL matching jobs that are open right now (not only new ones)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write            # needed to save seen_jobs.json back to the repo
@@ -31,7 +36,9 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
-        run: python jobwatch.py
+          SEND_ALL: ${{ inputs.send_all_current }}
+        run: |
+          if [ "$SEND_ALL" = "true" ]; then python jobwatch.py --send-all-current; else python jobwatch.py; fi
 
       - name: Save what we have seen
         run: |

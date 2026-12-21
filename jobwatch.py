@@ -331,7 +331,7 @@ def save_seen(keys):
 # ---------------------------------------------------------------------------
 
 def format_message(new_jobs):
-    lines = [f"🤖 {len(new_jobs)} new Android job(s):", ""]
+    lines = [f"🤖 {len(new_jobs)} Android job(s):", ""]
     for j in new_jobs:
         lines.append(f"• {j['company']}: {j['title']}")
         if j["location"]:
@@ -346,10 +346,21 @@ def send_telegram(text):
     chat_id = os.environ.get("TELEGRAM_CHAT_ID")
     if not (token and chat_id):
         return False
-    body = urllib.parse.urlencode({
-        "chat_id": chat_id, "text": text[:4000], "disable_web_page_preview": "true",
-    }).encode()
-    urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", body, timeout=30)
+    # Telegram allows ~4000 characters per message, so send long lists in parts
+    chunks, current = [], ""
+    for block in text.split("\n\n"):
+        if len(current) + len(block) > 3800:
+            chunks.append(current)
+            current = ""
+        current += block + "\n\n"
+    chunks.append(current)
+    for chunk in chunks:
+        if not chunk.strip():
+            continue
+        body = urllib.parse.urlencode({
+            "chat_id": chat_id, "text": chunk[:4000], "disable_web_page_preview": "true",
+        }).encode()
+        urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", body, timeout=30)
     return True
 
 
@@ -375,9 +386,12 @@ def send_email(text, count):
 
 
 def notify(new_jobs):
-    text = format_message(new_jobs)
+    notify_text(format_message(new_jobs), len(new_jobs))
+
+
+def notify_text(text, count=0):
     sent = False
-    for sender in (lambda: send_telegram(text), lambda: send_email(text, len(new_jobs))):
+    for sender in (lambda: send_telegram(text), lambda: send_email(text, count)):
         try:
             sent = sender() or sent
         except Exception as e:  # one channel failing should not stop the other
@@ -461,7 +475,13 @@ def main():
     unique = {j["key"]: j for j in matches}
     new_jobs = [j for k, j in unique.items() if k not in seen and k not in quiet_keys]
 
-    if first_run and "--alert-on-first-run" not in sys.argv:
+    if "--send-all-current" in sys.argv:
+        # Manual button: send every job that matches right now, even ones sent before.
+        if unique:
+            notify(sorted(unique.values(), key=lambda j: j["company"]))
+        else:
+            notify_text("🤖 Job watch is running. No matching Android jobs are open right now.")
+    elif first_run and "--alert-on-first-run" not in sys.argv:
         print(f"First run: saved {len(unique)} current matches. You will be alerted about NEW ones from now on.")
     elif new_jobs:
         notify(new_jobs)

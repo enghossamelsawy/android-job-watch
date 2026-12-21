@@ -134,6 +134,33 @@ class NewJobTests(unittest.TestCase):
         jobwatch.notify = self.orig_notify
         jobwatch.fetch_arbeitnow, jobwatch.fetch_arbeitsagentur = self.orig_boards
 
+    def test_send_all_current_button(self):
+        a = jobwatch.make_job("N26", 1, "Android Engineer", "Berlin", "u1")
+        jobwatch.fetch_company = lambda c: [a]
+        jobwatch.main()                                   # first run: quiet
+        self.assertEqual(self.sent, [])
+        sys.argv.append("--send-all-current")
+        try:
+            jobwatch.main()                               # button: sends the already-seen job
+        finally:
+            sys.argv.remove("--send-all-current")
+        self.assertEqual([j["key"] for j in self.sent[0]], ["N26:1"])
+
+    def test_long_telegram_message_is_split(self):
+        calls = []
+        orig = jobwatch.urllib.request.urlopen
+        jobwatch.urllib.request.urlopen = lambda url, body=None, timeout=0: calls.append(body)
+        os.environ.update(TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1")
+        try:
+            jobs = [jobwatch.make_job("C", i, "Senior Android Engineer " * 3, "Berlin", "https://x/" + "y" * 60)
+                    for i in range(60)]
+            jobwatch.send_telegram(jobwatch.format_message(jobs))
+        finally:
+            jobwatch.urllib.request.urlopen = orig
+            os.environ.pop("TELEGRAM_BOT_TOKEN"); os.environ.pop("TELEGRAM_CHAT_ID")
+        self.assertGreater(len(calls), 1)
+        self.assertTrue(all(len(c) < 12000 for c in calls))
+
     def test_new_source_is_added_quietly(self):
         old = jobwatch.make_job("N26", 1, "Android Engineer", "Berlin", "u1")
         jobwatch.fetch_company = lambda c: [old]
