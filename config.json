@@ -119,14 +119,17 @@
   "job_boards": [
     {
       "type": "arbeitnow",
+      "enabled": true,
       "pages": 2
     },
     {
       "type": "arbeitsagentur",
+      "enabled": true,
       "search": "Android"
     },
     {
       "type": "jobspy",
+      "enabled": true,
       "sites": [
         "linkedin",
         "indeed"

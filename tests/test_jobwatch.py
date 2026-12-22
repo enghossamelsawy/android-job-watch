@@ -192,6 +192,23 @@ class NewJobTests(unittest.TestCase):
         jobwatch.fetch_arbeitnow, jobwatch.fetch_arbeitsagentur = self.orig_boards
         jobwatch.fetch_jobspy = self.orig_jobspy
 
+    def test_copied_repo_starts_fresh(self):
+        a = jobwatch.make_job("N26", 1, "Android Engineer", "Berlin", "u1")
+        b = jobwatch.make_job("N26", 2, "Senior Android Engineer", "Berlin", "u2")
+        jobwatch.fetch_company = lambda c: [a]
+        os.environ["GITHUB_REPOSITORY"] = "owner/android-job-watch"
+        try:
+            jobwatch.main()                                  # owner's run, saves owner marker
+            jobwatch.fetch_company = lambda c: [a, b]
+            os.environ["GITHUB_REPOSITORY"] = "someone/android-job-watch"
+            jobwatch.main()                                  # the copy: quiet first run, no flood
+            self.assertEqual(self.sent, [])
+            jobwatch.fetch_company = lambda c: [a, b, jobwatch.make_job("N26", 3, "Android Dev", "Berlin", "u3")]
+            jobwatch.main()                                  # then only really new jobs
+            self.assertEqual([j["key"] for j in self.sent[0]], ["N26:3"])
+        finally:
+            os.environ.pop("GITHUB_REPOSITORY", None)
+
     def test_send_all_current_button(self):
         a = jobwatch.make_job("N26", 1, "Android Engineer", "Berlin", "u1")
         jobwatch.fetch_company = lambda c: [a]

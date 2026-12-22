@@ -528,6 +528,13 @@ def main():
     EMAIL_NOTIFICATIONS = config.get("email_notifications", True)
 
     seen = load_seen()
+    # A copy of this repo (fork or template) brings the owner's seen_jobs.json along.
+    # If that file belongs to another repo, start fresh, as on a first run.
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    repo_marker = f"__repo__:{repo}" if repo else None
+    if seen and repo_marker and any(k.startswith("__repo__:") for k in seen) and repo_marker not in seen:
+        print("This seen_jobs.json came from another repo: starting fresh (no alerts this run).")
+        seen = None
     first_run = seen is None
     seen = seen or set()
     filters = config["filters"]
@@ -580,7 +587,7 @@ def main():
     else:
         print("No new jobs.")
 
-    save_seen(seen | set(unique) | ready_sources)
+    save_seen(seen | set(unique) | ready_sources | ({repo_marker} if repo_marker else set()))
 
 
 if __name__ == "__main__":

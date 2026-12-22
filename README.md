@@ -1,53 +1,113 @@
 # Android Job Watch
 
-Checks company career pages every 2 hours (08:00-19:00) and sends you a **Telegram message** (or an email)
-when a **new** Android job appears. It's free, runs on GitHub, and needs no server.
+Get a **Telegram message** (and optionally an email) as soon as a **new Android job** appears in
+Germany, Austria or Switzerland. It reads companies' own career pages, German job boards, LinkedIn and
+Indeed, and your job-alert emails. It runs free on GitHub, with no server and no app to install.
+
+Example message:
+
+```
+🤖 2 Android job(s):
+
+• NavVis: Senior Software Engineer Android (Kotlin) (F/M/D)
+  📍 Munich Hybrid (NavVis GmbH)
+  🔗 https://job-boards.eu.greenhouse.io/navvis/jobs/4835172101
+
+• Doit: Android Developer - AI Finance Agent
+  📍 Germany (remote) · Austria (remote)
+  🔗 https://jobs.ashbyhq.com/doit/a9b9b284-...
+```
+
+Not looking for Android? Change the words in `config.json` (for example to "iOS" or "data engineer") and it works the same way.
 
 ## How it works (simple version)
 
-1. `config.json` lists the companies and what you are looking for.
-2. Every 2 hours between 08:00 and 19:00, GitHub runs `jobwatch.py`.
-3. The script downloads each company's job list from its hiring tool (Greenhouse, Lever, ...).
-4. It keeps only jobs that match your filters (for example "android" in the title, Germany or remote).
+1. `config.json` lists where to look and what you are looking for.
+2. Every 2 hours (08:00-19:00 Berlin time), GitHub runs `jobwatch.py`.
+3. The script downloads the current jobs from every source.
+4. It keeps only jobs that match your filters (for example "android" in the title, in Germany).
 5. It compares them with `seen_jobs.json`. Any job not in that file is **new**, so you get a message.
-6. It saves the new list, so you never get the same job twice.
+6. It saves the list, so you never get the same job twice.
 
 The first run only saves what is open today and sends nothing. After that, you only hear about new jobs.
+(To see everything that is open right now, use the "Send me ALL matching jobs" box, see Step 4.)
 
 ---
 
-## Setup (about 15 minutes)
+## Use it yourself (about 20 minutes)
 
-### Step 1: Put the code on GitHub
-1. Create a new repository on GitHub (it can be private).
-2. Upload all the files from this folder, **including** the `.github` folder.
+### Step 1: Make your own copy
+Click **"Use this template" → "Create a new repository"** at the top of this page (or **Fork**).
+Your copy can be **private**. Your copy starts fresh: it does not inherit anyone else's job history.
 
-### Step 2: Create a Telegram bot (recommended, fastest alerts)
+### Step 2: Create a Telegram bot
 1. In Telegram, open **@BotFather**, send `/newbot` and follow the steps. You get a **bot token**.
-2. Open your new bot and send it any message (for example "hi").
-3. In a browser, open `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates`.
-   Find `"chat":{"id": 123456789` in the response. That number is your **chat id**.
+2. Open your new bot, press **Start**, and send it any message (for example "hi").
+   A bot can only message you after you have done this once.
+3. Get your **chat id**: open **@userinfobot** in Telegram and press Start. It replies with your **Id**.
 
-### Step 3: Add the secrets to GitHub
-In your repository, go to **Settings → Secrets and variables → Actions → New repository secret** and add:
+Keep the token secret: anyone who has it can control your bot.
+
+### Step 3: Add the secrets to your copy
+In your repository: **Settings → Secrets and variables → Actions → New repository secret**:
 
 | Name | Value |
 |---|---|
 | `TELEGRAM_BOT_TOKEN` | the token from BotFather |
 | `TELEGRAM_CHAT_ID` | your chat id |
 
-**Email instead (or as well)?** Add `GMAIL_USER` (your Gmail address) and `GMAIL_APP_PASSWORD`.
-This must be a Google **app password**, not your normal password: Google Account → Security →
-2-Step Verification → App passwords. If you want the email sent to a different address, also add `EMAIL_TO`.
+Secrets are never shown in the code or the logs, even in a public repo.
+
+**Optional, for LinkedIn / StepStone / Indeed / XING alert emails:** also add `GMAIL_USER` and `GMAIL_APP_PASSWORD`
+(see "Turn on LinkedIn / StepStone / Indeed / XING" below).
 
 ### Step 4: Test it
 Go to **Actions → Android Job Watch → Run workflow**.
-- Run 1 saves the current jobs (no message).
-- From then on, it runs every hour by itself.
+- Tick **"Send me ALL matching jobs that are open right now"** to get the current list on Telegram right away.
+  This is the quickest way to check that your bot works.
+- A normal run (box not ticked) only sends **new** jobs.
 
-To check that your Telegram setup works right away, you can run it once on your own computer with
-`python jobwatch.py --alert-on-first-run` (delete `seen_jobs.json` first). This sends you every job
-that matches today.
+If GitHub asks you to enable Actions in your copy, click to enable them.
+
+### Step 5: Make it run on time with cron-job.org (recommended)
+The workflow has its own GitHub schedule, but GitHub often starts scheduled runs late or not at all,
+especially in new repos. A free service, **cron-job.org**, can press "Run workflow" for you on time instead.
+
+**5a. Create a GitHub token that can only start this workflow**
+1. Open https://github.com/settings/personal-access-tokens/new
+2. **Token name:** `job watch trigger`. **Expiration:** 1 year (or no expiration).
+3. **Repository access:** "Only select repositories", then pick your copy of this repo.
+4. **Permissions → Repository permissions → Actions:** "Read and write".
+5. **Generate token** and copy it with the copy button. It starts with `github_pat_`.
+
+**5b. Create the job on cron-job.org**
+1. Sign up at https://console.cron-job.org/signup and click **Create cronjob**.
+2. **URL** (put your GitHub user name and your repo name in it):
+   ```
+   https://api.github.com/repos/YOUR_USER/YOUR_REPO/actions/workflows/jobwatch.yml/dispatches
+   ```
+3. **Execution schedule → Custom**, time zone **Europe/Berlin**. In the "Crontab expression" field, enter:
+   ```
+   0 8,10,12,14,16,18 * * *
+   ```
+   (every day at 8, 10, 12, 14, 16 and 18 o'clock; use `* * 1-5` at the end instead of `* * *` for weekdays only).
+   Check that "Next executions" shows only full hours, not every 15 minutes.
+4. **Advanced** tab: **Request method** `POST`. **Headers**:
+
+   | Key | Value |
+   |---|---|
+   | `Authorization` | `Bearer github_pat_...` (the word Bearer, one space, then your token) |
+   | `Accept` | `application/vnd.github+json` |
+   | `Content-Type` | `application/json` |
+
+   **Request body:** `{"ref":"main"}`
+5. **Create**, then **Test run**. **204 No Content** means it worked.
+   - **401**: the token is wrong. Check for a missing "Bearer ", a double `github_pat_`, or a cut-off token.
+   - **403**: the token doesn't have "Actions: Read and write".
+   - **404**: the URL is wrong, or the token doesn't include this repo.
+
+Runs started by cron-job.org show up as **"Manually run by <you>"** in the Actions tab, because they use your token. That's expected.
+Remember to renew the token before it expires (GitHub emails you a reminder).
 
 ---
 
@@ -58,7 +118,7 @@ that matches today.
 | **Company career pages** (`companies` in config) | Reads each company's hiring tool directly. Fastest. | none |
 | **Arbeitnow** (`job_boards`) | Free public feed of German jobs, refreshed every hour. | none |
 | **Bundesagentur für Arbeit** (`job_boards`) | Germany's official job search (Jobbörse), searched for "Android". | none |
-| **LinkedIn + Indeed search via JobSpy** (`job_boards`, type `jobspy`) | Searches LinkedIn and Indeed for "Android" in Germany, Austria and Switzerland every hour, without logging in. Those sites sometimes block it; then that run just skips it. | none |
+| **LinkedIn + Indeed search via [JobSpy](https://github.com/speedyapply/JobSpy)** (`job_boards`, type `jobspy`) | Searches LinkedIn and Indeed for "Android" in Germany, Austria and Switzerland on every run, without logging in. Those sites sometimes block it; then that run just skips it. Note: LinkedIn's and Indeed's terms don't allow automated searching. To turn it off, set `"enabled": false` on the `jobspy` entry in `config.json`. | none |
 | **LinkedIn, StepStone, Indeed, XING** (`email_alerts`) | These sites block scrapers, so the bot reads the **job-alert emails** they send you. | Gmail app password + job alerts on each site (see below) |
 
 When you add a new source, the bot saves its current jobs quietly the first time.
@@ -73,7 +133,7 @@ You only get messages about jobs that appear **after** that, so a new source nev
    Create one called "job watch" and copy the 16 letters.
 3. **Add 2 GitHub secrets:** `GMAIL_USER` (your Gmail address) and `GMAIL_APP_PASSWORD` (the 16 letters).
 
-Every hour, the bot reads the alert emails from the last 2 days (read-only, so they stay unread),
+On every run, the bot reads the alert emails from the last 2 days (read-only, so they stay unread),
 takes out the job links, and sends you only the ones it hasn't sent before.
 Those sites already filter the jobs with your alert settings, so the bot only removes titles you never want (intern, Werkstudent, ...).
 
@@ -112,21 +172,25 @@ To test a slug quickly, open the feed in your browser, for example
 
 ## Change what you are looking for
 
-Edit `filters` in `config.json`. All checks are case-insensitive "contains" checks:
-- `title_must_have_any`: the title needs at least one of these words.
-- `title_must_not_have`: the job is skipped if the title has any of these.
-- `location_must_have_any`: the location needs at least one of these. Use `[]` to accept any location.
+Edit `filters` in `config.json`. Upper and lower case don't matter:
+- `title_must_have_any`: the title needs at least one of these words (for example "android").
+- `title_must_not_have`: the job is skipped if the title has any of these **whole words**
+  (so "intern" blocks "Android Intern" but not "International Payments").
+- `location_must_have_any`: the location needs at least one of these (countries and cities).
+  A location that only says "Remote", with no country, is also accepted. "Vietnam (remote)" is not.
+  Use `[]` to accept any location.
 
 ## When it runs
 
-Automatically **every 2 hours from 08:00 to 19:00 Berlin time**: at about 08:23, 10:23, 12:23, 14:23, 16:23 and 18:23,
-every day. Winter and summer time are handled automatically.
+With cron-job.org (Step 5): exactly at the times you set there.
 
-To change the hours, edit the line `[ $HOUR -ge 8 ] && [ $HOUR -le 18 ] && [ $((HOUR % 2)) -eq 0 ]`
-in `.github/workflows/jobwatch.yml`. For example, remove `&& [ $((HOUR % 2)) -eq 0 ]` to run every hour.
+The workflow also has its own GitHub schedule as a backup: every 2 hours from 08:00 to 19:00 Berlin time.
+The first step of the workflow checks the Berlin time, so winter and summer time are handled automatically.
+Runs outside those time slots finish in a few seconds and skip everything. That's normal.
+To change those hours, edit the line `[ $HOUR -ge 8 ] && [ $HOUR -le 18 ] && [ $((HOUR % 2)) -eq 0 ]`
+in `.github/workflows/jobwatch.yml`.
 
-In the **Actions** tab, automatic runs are labeled "Scheduled". Runs outside the time slots show up there too,
-but finish in a few seconds and skip everything. That's normal. GitHub can start runs 5-15 minutes late.
+If both run (cron-job.org and GitHub's schedule), you still get each job only once.
 
 ## Run the tests
 
@@ -134,3 +198,7 @@ but finish in a few seconds and skip everything. That's normal. GitHub can start
 python -m unittest discover tests
 ```
 The tests use sample data, so they work without internet.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Use it, change it, share it.
