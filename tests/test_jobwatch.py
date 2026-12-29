@@ -100,6 +100,41 @@ class NewHiringToolTests(unittest.TestCase):
         self.assertFalse(jobwatch.is_match(b, FILTERS))            # Mexico
 
 
+class RemoteBoardTests(unittest.TestCase):
+    def test_remotive(self):
+        raw = json.dumps({"0-legal-notice": "x", "jobs": [
+            {"id": 1, "url": "https://remotive.com/remote-jobs/x/android-1", "title": "Senior Android Engineer",
+             "company_name": "Acme", "candidate_required_location": "Europe"},
+            {"id": 2, "url": "u", "title": "Android Engineer", "company_name": "B", "candidate_required_location": "USA"}]})
+        a, b = jobwatch.parse_remotive(raw)
+        self.assertEqual(a["location"], "Europe (remote)")
+        self.assertTrue(jobwatch.is_match(a, FILTERS))
+        self.assertFalse(jobwatch.is_match(b, FILTERS))     # USA only
+
+    def test_remoteok_skips_terms_notice(self):
+        raw = json.dumps([{"last_updated": 1, "legal": "API Terms of Service ..."},
+                          {"id": "1135486", "position": "Android Developer", "company": "Bjak ", "location": "Austria",
+                           "url": "https://remoteOK.com/remote-jobs/remote-android-developer-bjak-1135486"}])
+        jobs = jobwatch.parse_remoteok(raw)
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0]["company"], "Bjak (via Remote OK)")
+        self.assertTrue(jobwatch.is_match(jobs[0], FILTERS))
+
+    def test_himalayas_countries(self):
+        raw = json.dumps({"jobs": [
+            {"title": "Android Engineer", "companyName": "A", "guid": "https://himalayas.app/companies/a/jobs/1",
+             "locationRestrictions": ["Albania", "Austria", "Germany", "Spain"]},
+            {"title": "Android Engineer", "companyName": "B", "guid": "https://himalayas.app/companies/b/jobs/2",
+             "locationRestrictions": ["United States", "Canada"]},
+            {"title": "Android Engineer", "companyName": "C", "guid": "https://himalayas.app/companies/c/jobs/3",
+             "locationRestrictions": []}]})
+        a, b, c = jobwatch.parse_himalayas(raw)
+        self.assertEqual(a["location"], "Austria, Germany + more (remote)")
+        self.assertTrue(jobwatch.is_match(a, FILTERS))
+        self.assertFalse(jobwatch.is_match(b, FILTERS))     # not open to DACH
+        self.assertTrue(jobwatch.is_match(c, FILTERS))      # worldwide
+
+
 class BoardTests(unittest.TestCase):
     def test_arbeitnow(self):
         raw = json.dumps({"data": [
@@ -259,6 +294,8 @@ class NewJobTests(unittest.TestCase):
         jobwatch.fetch_arbeitsagentur = lambda b: []
         self.orig_jobspy = jobwatch.fetch_jobspy
         jobwatch.fetch_jobspy = lambda site, b: []
+        self.orig_remote = jobwatch.fetch_remote_board
+        jobwatch.fetch_remote_board = lambda b: []
         os.environ.pop("GMAIL_USER", None)
 
     def tearDown(self):
@@ -267,6 +304,7 @@ class NewJobTests(unittest.TestCase):
         jobwatch.notify = self.orig_notify
         jobwatch.fetch_arbeitnow, jobwatch.fetch_arbeitsagentur = self.orig_boards
         jobwatch.fetch_jobspy = self.orig_jobspy
+        jobwatch.fetch_remote_board = self.orig_remote
 
     def test_same_job_from_two_sources_is_sent_once(self):
         old = jobwatch.make_job("N26", 1, "Android Engineer", "Berlin", "u1")

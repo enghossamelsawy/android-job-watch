@@ -161,6 +161,21 @@
           "location": "Switzerland"
         }
       ]
+    },
+    {
+      "type": "remotive",
+      "enabled": true,
+      "search": "android"
+    },
+    {
+      "type": "remoteok",
+      "enabled": true,
+      "search": "android"
+    },
+    {
+      "type": "himalayas",
+      "enabled": true,
+      "search": "android"
     }
   ],
   "email_notifications": true,

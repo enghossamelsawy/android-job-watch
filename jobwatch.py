@@ -262,6 +262,67 @@ def fetch_arbeitnow(board):
     return jobs
 
 
+# Remote job boards ---------------------------------------------------------
+
+DACH = {"germany", "austria", "switzerland", "deutschland", "österreich", "schweiz"}
+
+
+def parse_remotive(raw):
+    data = json.loads(raw)
+    jobs = []
+    for j in data.get("jobs", []):
+        where = j.get("candidate_required_location") or "Worldwide"
+        job = make_job("Remotive", j["id"], j.get("title"), f"{where} (remote)", j.get("url"))
+        job["company"] = f"{j.get('company_name') or '?'} (via Remotive)"
+        jobs.append(job)
+    return jobs
+
+
+def parse_remoteok(raw):
+    data = json.loads(raw)
+    jobs = []
+    for j in data:
+        if not isinstance(j, dict) or not j.get("id") or not j.get("position"):
+            continue          # the first item is Remote OK's terms notice, not a job
+        job = make_job("RemoteOK", j["id"], j.get("position"), f"{j.get('location') or 'Worldwide'} (remote)", j.get("url"))
+        job["company"] = f"{(j.get('company') or '?').strip()} (via Remote OK)"
+        jobs.append(job)
+    return jobs
+
+
+def parse_himalayas(raw):
+    data = json.loads(raw, strict=False)
+    jobs = []
+    for j in data.get("jobs", []):
+        allowed = j.get("locationRestrictions") or []
+        dach = [c for c in allowed if c.lower() in DACH]
+        if not allowed:
+            where = "Worldwide"
+        elif dach:
+            where = ", ".join(dach) + (" + more" if len(allowed) > len(dach) else "")
+        else:
+            where = ", ".join(allowed[:3]) + (" + more" if len(allowed) > 3 else "")
+        url = j.get("guid") or j.get("applicationLink")
+        job = make_job("Himalayas", url, j.get("title"), f"{where} (remote)", url)
+        job["company"] = f"{j.get('companyName') or '?'} (via Himalayas)"
+        jobs.append(job)
+    return jobs
+
+
+def fetch_remote_board(board):
+    term = urllib.parse.quote(board.get("search", "android"))
+    if board["type"] == "remotive":
+        return parse_remotive(http_get(f"https://remotive.com/api/remote-jobs?search={term}&limit=100"))
+    if board["type"] == "remoteok":
+        return parse_remoteok(http_get(f"https://remoteok.com/api?tag={term}"))
+    if board["type"] == "himalayas":
+        jobs = []
+        for page in (1, 2):
+            jobs += parse_himalayas(http_get(f"https://himalayas.app/jobs/api/search?q={term}&page={page}"))
+        return jobs
+    raise ValueError(board["type"])
+
+
 def parse_arbeitsagentur(raw):
     """Bundesagentur für Arbeit. In 2026 the API renamed its fields (v6):
     ergebnisliste / referenznummer / stellenangebotsTitel / firma / stellenlokationen.
@@ -624,6 +685,9 @@ def collect_sources(config):
             # one source per site: if LinkedIn blocks us, Indeed still runs
             for site in board.get("sites", ["linkedin", "indeed"]):
                 yield f"{site.capitalize()} (JobSpy)", (lambda s=site, b=board: fetch_jobspy(s, b)), True
+        elif board["type"] in ("remotive", "remoteok", "himalayas"):
+            names = {"remotive": "Remotive", "remoteok": "Remote OK", "himalayas": "Himalayas"}
+            yield names[board["type"]], (lambda b=board: fetch_remote_board(b)), True
         elif board["type"] == "arbeitsagentur":
             yield "Arbeitsagentur", (lambda b=board: fetch_arbeitsagentur(b)), True
 
