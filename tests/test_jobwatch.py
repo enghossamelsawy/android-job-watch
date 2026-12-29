@@ -135,6 +135,31 @@ class RemoteBoardTests(unittest.TestCase):
         self.assertTrue(jobwatch.is_match(c, FILTERS))      # worldwide
 
 
+class DescriptionTests(unittest.TestCase):
+    def test_greenhouse_content_is_kept(self):
+        raw = json.dumps({"jobs": [{"id": 1, "title": "Android Engineer", "location": {"name": "Berlin"},
+                                    "absolute_url": "u", "content": "&lt;p&gt;Kotlin and &lt;b&gt;Jetpack Compose&lt;/b&gt;&lt;/p&gt;"}]})
+        self.assertEqual(jobwatch.parse_greenhouse("TR", raw)[0]["text"], "Kotlin and Jetpack Compose")
+
+    def test_ashby_description_is_kept(self):
+        raw = json.dumps({"jobs": [{"id": "x", "title": "Senior Android Engineer", "location": "Berlin",
+                                    "jobUrl": "u", "descriptionPlain": "We use Kotlin, Compose and Coroutines."}]})
+        self.assertIn("Coroutines", jobwatch.parse_ashby("voize", raw)[0]["text"])
+
+    def test_personio_description_is_kept(self):
+        raw = ("<workzag-jobs><position><id>9</id><name>Android Developer</name><office>Karlsruhe</office>"
+               "<jobDescriptions><jobDescription><name>Profile</name><value><![CDATA[<li>Kotlin</li><li>Hilt</li>]]>"
+               "</value></jobDescription></jobDescriptions></position></workzag-jobs>")
+        self.assertIn("Hilt", jobwatch.parse_personio("Chrono24", raw, "chrono24")[0]["text"])
+
+    def test_linkedin_email_link_is_rewritten_for_reading(self):
+        seen = []
+        assistant_mod = jobwatch.assistant
+        assistant_mod.fetch_job_text("https://www.linkedin.com/comm/jobs/view/4505288080/?trackingId=x",
+                                     lambda u: seen.append(u) or "")
+        self.assertEqual(seen, ["https://www.linkedin.com/jobs/view/4505288080"])
+
+
 class BoardTests(unittest.TestCase):
     def test_arbeitnow(self):
         raw = json.dumps({"data": [
@@ -281,6 +306,13 @@ class FilterTests(unittest.TestCase):
                       "Automobile Engineer", "Mobile Device Management Administrator"]:
             self.assertFalse(jobwatch.is_match(self.job(title, "Berlin"), FILTERS), title)
 
+    def test_real_examples_from_second_send_all(self):
+        drop = [("Graduate Specialist Program (Trainee) - Research & Development mit Schwerpunkt Entwicklung mobiler Arbeitsmaschinen", "Elchingen, BY, Germany"),
+                ("Staff Mobile Engineer - Session Replay | US | Remote", "")]
+        for t, l in drop:
+            self.assertFalse(jobwatch.is_match(self.job(t, l), {**FILTERS, "location_must_have_any": []}), t)
+        self.assertTrue(jobwatch.is_match(self.job("Software Developer, Mobile Apps (m/w/d)", "Innsbruck, T, Austria"), FILTERS))
+
     def test_intern_does_not_block_international(self):
         self.assertTrue(jobwatch.is_match(self.job("Android Engineer - International Payments", "Berlin"), FILTERS))
 
@@ -332,6 +364,23 @@ class NewJobTests(unittest.TestCase):
         self.board_jobs = [via_li2]
         jobwatch.main()
         self.assertEqual(self.sent, [])                   # recognized as the same job
+
+    def test_alert_email_copy_of_company_job_is_skipped(self):
+        old = jobwatch.make_job("N26", 1, "Android Engineer", "Berlin", "u1")
+        navvis = jobwatch.make_job("NavVis", 5, "Senior Software Engineer Android (Kotlin) (F/M/D)", "Munich", "gh")
+        mail = jobwatch.make_job("Linkedin", 77, "Senior Software Engineer Android (Kotlin) (F/M/D)", "", "li")
+        mail["company"] = "Linkedin alert"
+        short = jobwatch.make_job("Linkedin", 78, "Android Developer", "", "li2")
+        short["company"] = "Linkedin alert"
+        jobwatch.fetch_company = lambda c: [old]
+        jobwatch.main()                                   # first run
+        jobwatch.fetch_company = lambda c: [old, navvis]
+        self.board_jobs = [mail, short]
+        jobwatch.main()
+        keys = [j["key"] for j in self.sent[0]]
+        self.assertIn("NavVis:5", keys)
+        self.assertNotIn("Linkedin:77", keys)             # same specific title: skipped
+        self.assertIn("Linkedin:78", keys)                # short title: never merged
 
     def test_different_jobs_are_not_merged(self):
         a = jobwatch.make_job("Linkedin", 1, "Android Developer", "", "u")

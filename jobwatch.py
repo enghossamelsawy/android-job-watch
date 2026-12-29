@@ -16,6 +16,7 @@ import re
 import smtplib
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -55,11 +56,21 @@ def make_job(company, job_id, title, location, url):
 #    Each one: take the raw response, return a list of jobs.
 # ---------------------------------------------------------------------------
 
+def with_text(job, *parts):
+    """Keep the job description (from the feed) for the match score, so the bot
+    doesn't have to open job pages that only work with JavaScript."""
+    import html as htmllib
+    text = " ".join(assistant.html_to_text(htmllib.unescape(p)) for p in parts if isinstance(p, str) and p)
+    if text:
+        job["text"] = text[:20000]
+    return job
+
+
 def parse_greenhouse(company, raw):
     data = json.loads(raw)
     return [
-        make_job(company, j["id"], j.get("title"),
-                 (j.get("location") or {}).get("name"), j.get("absolute_url"))
+        with_text(make_job(company, j["id"], j.get("title"),
+                           (j.get("location") or {}).get("name"), j.get("absolute_url")), j.get("content"))
         for j in data.get("jobs", [])
     ]
 
@@ -72,7 +83,9 @@ def parse_lever(company, raw):
         loc = ", ".join(cat.get("allLocations") or [cat.get("location") or ""])
         if j.get("workplaceType") == "remote":
             loc += " (remote)"
-        jobs.append(make_job(company, j["id"], j.get("text"), loc, j.get("hostedUrl")))
+        lists = " ".join(f"{x.get('text', '')} {x.get('content', '')}" for x in (j.get("lists") or []))
+        jobs.append(with_text(make_job(company, j["id"], j.get("text"), loc, j.get("hostedUrl")),
+                              j.get("descriptionPlain") or j.get("description"), lists, j.get("additionalPlain")))
     return jobs
 
 
@@ -83,7 +96,8 @@ def parse_ashby(company, raw):
         loc = j.get("location") or ""
         if j.get("isRemote"):
             loc += " (remote)"
-        jobs.append(make_job(company, j["id"], j.get("title"), loc, j.get("jobUrl")))
+        jobs.append(with_text(make_job(company, j["id"], j.get("title"), loc, j.get("jobUrl")),
+                              j.get("descriptionPlain") or j.get("descriptionHtml")))
     return jobs
 
 
@@ -106,7 +120,9 @@ def parse_personio(company, raw, slug):
     for p in root.findall("position"):
         job_id = p.findtext("id")
         url = f"https://{slug}.jobs.personio.de/job/{job_id}"
-        jobs.append(make_job(company, job_id, p.findtext("name"), p.findtext("office"), url))
+        desc = " ".join((d.findtext("value") or "") for d in p.findall("jobDescriptions/jobDescription"))
+        jobs.append(with_text(make_job(company, job_id, p.findtext("name"), p.findtext("office"), url),
+                              desc, p.findtext("keywords")))
     return jobs
 
 
@@ -136,7 +152,8 @@ def parse_recruitee(company, raw):
         loc = j.get("location") or ", ".join(x for x in [j.get("city"), j.get("country")] if x)
         if j.get("remote") and "remote" not in loc.lower():
             loc = f"{loc} (remote)".strip()
-        jobs.append(make_job(company, j["id"], j.get("title"), loc, j.get("careers_url") or j.get("url")))
+        jobs.append(with_text(make_job(company, j["id"], j.get("title"), loc, j.get("careers_url") or j.get("url")),
+                              j.get("description"), j.get("requirements")))
     return jobs
 
 
@@ -154,8 +171,9 @@ def parse_workable(company, raw):
             merged[code]["places"] += [p for p in places if p not in merged[code]["places"]]
         else:
             merged[code] = {"j": j, "places": places}
-    return [make_job(company, code, m["j"].get("title"), " · ".join(p for p in m["places"] if p),
-                     m["j"].get("url") or m["j"].get("shortlink")) for code, m in merged.items()]
+    return [with_text(make_job(company, code, m["j"].get("title"), " · ".join(p for p in m["places"] if p),
+                               m["j"].get("url") or m["j"].get("shortlink")), m["j"].get("description"))
+            for code, m in merged.items()]
 
 
 def parse_teamtailor(company, raw):
@@ -169,8 +187,9 @@ def parse_teamtailor(company, raw):
             a = (place or {}).get("address") or {}
             country = COUNTRY_CODES.get((a.get("addressCountry") or "").upper(), a.get("addressCountry") or "")
             places.append(", ".join(x for x in [a.get("addressLocality"), country] if x))
-        jobs.append(make_job(company, m.group(1) if m else j.get("id"), j.get("title"),
-                             " · ".join(p for p in places if p), url))
+        jobs.append(with_text(make_job(company, m.group(1) if m else j.get("id"), j.get("title"),
+                                       " · ".join(p for p in places if p), url),
+                              (j.get("_jobposting") or {}).get("description") or j.get("content_html")))
     return jobs
 
 
@@ -187,7 +206,7 @@ def fetch_company(c):
     name, ats, slug = c["name"], c["ats"], c["slug"]
 
     if ats == "greenhouse":
-        raw = http_get(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs")
+        raw = http_get(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true")
         return parse_greenhouse(name, raw)
 
     if ats == "lever":
@@ -222,8 +241,16 @@ def fetch_company(c):
         api = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
         jobs = []
         for word in ("android", "mobile"):
-            raw = http_post_json(api, {"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": word})
+            payload = {"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": word}
+            try:
+                raw = http_post_json(api, payload)
+            except urllib.error.HTTPError as e:
+                if e.code != 429:
+                    raise
+                time.sleep(10)               # "too many requests": wait a moment, try once more
+                raw = http_post_json(api, payload)
             jobs += parse_workday(name, raw, f"https://{host}/{site}")
+            time.sleep(2)
         return jobs
 
     if ats == "recruitee":
@@ -252,7 +279,7 @@ def parse_arbeitnow(raw):
         if j.get("remote"):
             loc += " (remote)"
         title = f"{j.get('title', '')}"
-        job = make_job("Arbeitnow", j["slug"], title, loc, j.get("url"))
+        job = with_text(make_job("Arbeitnow", j["slug"], title, loc, j.get("url")), j.get("description"))
         job["company"] = f"{j.get('company_name', '?')} (via Arbeitnow)"
         jobs.append(job)
     return jobs
@@ -276,7 +303,8 @@ def parse_remotive(raw):
     jobs = []
     for j in data.get("jobs", []):
         where = j.get("candidate_required_location") or "Worldwide"
-        job = make_job("Remotive", j["id"], j.get("title"), f"{where} (remote)", j.get("url"))
+        job = with_text(make_job("Remotive", j["id"], j.get("title"), f"{where} (remote)", j.get("url")),
+                        j.get("description"))
         job["company"] = f"{j.get('company_name') or '?'} (via Remotive)"
         jobs.append(job)
     return jobs
@@ -288,7 +316,8 @@ def parse_remoteok(raw):
     for j in data:
         if not isinstance(j, dict) or not j.get("id") or not j.get("position"):
             continue          # the first item is Remote OK's terms notice, not a job
-        job = make_job("RemoteOK", j["id"], j.get("position"), f"{j.get('location') or 'Worldwide'} (remote)", j.get("url"))
+        job = with_text(make_job("RemoteOK", j["id"], j.get("position"), f"{j.get('location') or 'Worldwide'} (remote)",
+                                 j.get("url")), j.get("description"))
         job["company"] = f"{(j.get('company') or '?').strip()} (via Remote OK)"
         jobs.append(job)
     return jobs
@@ -307,7 +336,8 @@ def parse_himalayas(raw):
         else:
             where = ", ".join(allowed[:3]) + (" + more" if len(allowed) > 3 else "")
         url = j.get("guid") or j.get("applicationLink")
-        job = make_job("Himalayas", url, j.get("title"), f"{where} (remote)", url)
+        job = with_text(make_job("Himalayas", url, j.get("title"), f"{where} (remote)", url),
+                        j.get("description") or j.get("excerpt"))
         job["company"] = f"{j.get('companyName') or '?'} (via Himalayas)"
         jobs.append(job)
     return jobs
@@ -528,8 +558,9 @@ def is_match(job, filters):
     title = job["title"].lower()
     location = job["location"].lower()
 
-    # a word must start a word in the title: "mobile" matches "Mobile Engineer" but not "Automobile"
-    if not any(re.search(rf"(?<![a-z0-9]){re.escape(word)}", title) for word in filters["title_must_have_any"]):
+    # whole words: "mobile" matches "Mobile Engineer", not "Automobile" or "mobiler"
+    if not any(re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9äöüß])", title)
+               for word in filters["title_must_have_any"]):
         return False
     # whole words only, so "intern" does not block "international"
     if any(re.search(rf"\b{re.escape(word)}\b", title) for word in filters.get("title_must_not_have", [])):
@@ -562,6 +593,14 @@ def fingerprint(job):
     title = re.sub(TITLE_NOISE, " ", job["title"].lower())
     title = re.sub(r"[^a-z0-9äöüß]+", " ", title).strip()
     return f"__fp__:{company}|{title}" if title else None
+
+
+def title_fingerprint(job):
+    """For alert emails (no company name): a specific title (4+ words) is enough to spot
+    the same job we already got from the company's own page. Short titles are never compared."""
+    title = re.sub(TITLE_NOISE, " ", job["title"].lower())
+    words = re.sub(r"[^a-z0-9äöüß]+", " ", title).split()
+    return "__tfp__:" + " ".join(words) if len(words) >= 4 else None
 
 
 # ---------------------------------------------------------------------------
@@ -805,6 +844,8 @@ def main():
     # Same job from two different sources: keep the first one. Company career
     # pages come first in the list, so their direct link wins over LinkedIn etc.
     known_fps = {fingerprint(j) for k, j in unique.items() if k in seen or k in quiet_keys} - {None}
+    # titles of jobs whose company we know (to catch the same job in an alert email)
+    known_titles = {title_fingerprint(j) for j in unique.values() if fingerprint(j)} - {None}
     new_jobs, run_fps = [], set()
     for k, j in unique.items():
         if k in seen or k in quiet_keys:
@@ -812,6 +853,12 @@ def main():
         fp = fingerprint(j)
         if fp and (fp in seen or fp in known_fps or fp in run_fps):
             continue
+        if not fp:                                   # alert email: compare the title instead
+            tfp = title_fingerprint(j)
+            if tfp and (tfp in seen or tfp in known_titles or tfp in run_fps):
+                continue
+            if tfp:
+                run_fps.add(tfp)
         if fp:
             run_fps.add(fp)
         new_jobs.append(j)
@@ -820,10 +867,13 @@ def main():
         # Manual button: send every job that matches right now, even ones sent before.
         if unique:
             shown, fps = [], set()
+            titles = {title_fingerprint(j) for j in unique.values() if fingerprint(j)} - {None}
             for j in unique.values():
                 fp = fingerprint(j)
                 if fp and fp in fps:
                     continue
+                if not fp and title_fingerprint(j) in titles:
+                    continue                           # same job as one from the company's own page
                 fps.add(fp)
                 shown.append(j)
             notify(shown, config, tracker)
@@ -836,7 +886,8 @@ def main():
     else:
         print("No new jobs.")
 
-    all_fps = {fingerprint(j) for j in unique.values()} - {None}
+    all_fps = ({fingerprint(j) for j in unique.values()} |
+               {title_fingerprint(j) for j in unique.values() if fingerprint(j)}) - {None}
     save_seen(seen | set(unique) | all_fps | ready_sources | ({repo_marker} if repo_marker else set()))
     if tracker is not None:
         assistant.save_tracker(tracker)

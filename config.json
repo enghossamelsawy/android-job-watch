@@ -28,7 +28,14 @@
       "sales",
       "recruiter",
       "device management",
-      "mdm"
+      "mdm",
+      "us",
+      "usa",
+      "united states",
+      "canada",
+      "india",
+      "latam",
+      "apac"
     ],
     "location_must_have_any": [
       "germany",

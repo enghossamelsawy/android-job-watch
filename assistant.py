@@ -38,6 +38,8 @@ def fetch_job_text(url, http_get, limit=40000):
     (for example LinkedIn often hides the text from robots)."""
     if not url:
         return ""
+    # LinkedIn email links (/comm/jobs/view/123) lead to a login page; the public page can be read
+    url = re.sub(r"https?://(?:[a-z]+\.)?linkedin\.com/comm/jobs/view/(\d+).*", r"https://www.linkedin.com/jobs/view/\1", url)
     try:
         return html_to_text(http_get(url))[:limit]
     except Exception:
