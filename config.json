@@ -147,8 +147,7 @@
       "enabled": true,
       "sites": [
         "linkedin",
-        "indeed",
-        "google"
+        "indeed"
       ],
       "hours_old": 24,
       "results_wanted": 50,
@@ -165,7 +164,8 @@
           "term": "Android",
           "location": "Switzerland"
         }
-      ]
+      ],
+      "_note": "google was removed: Google blocks searches from GitHub's servers (no job data returned)"
     },
     {
       "type": "remotive",

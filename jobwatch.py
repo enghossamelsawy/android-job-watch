@@ -15,6 +15,7 @@ import os
 import re
 import smtplib
 import sys
+import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -662,7 +663,9 @@ def notify(new_jobs, config=None, tracker=None):
     config = config or {}
     new_jobs = merge_same_job(new_jobs)
     if config.get("match_profile"):
+        started = time.time()
         new_jobs = assistant.add_scores(new_jobs, config["match_profile"], http_get)
+        print(f"Match score: read {len(new_jobs)} job pages in {time.time() - started:.0f}s")
     can_button = tracker is not None and os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")
     if not can_button:
         notify_text(format_message(new_jobs), len(new_jobs))
@@ -766,11 +769,13 @@ def main():
 
     matches, quiet_keys, ready_sources = [], set(), set()
     for name, fetch, apply_filters in collect_sources(config):
+        started = time.time()
         try:
             jobs = fetch()
         except Exception as e:
-            print(f"⚠️  {name}: could not fetch ({e})")
+            print(f"⚠️  {name}: could not fetch ({e}) [{time.time() - started:.0f}s]")
             continue
+        took = f" [{time.time() - started:.0f}s]" if time.time() - started >= 5 else ""
         if apply_filters is True:
             rules = filters
         elif apply_filters == "title_only":
@@ -778,7 +783,7 @@ def main():
         else:
             rules = light_filters
         found = [j for j in jobs if is_match(j, rules)]
-        print(f"{name}: {len(jobs)} jobs checked, {len(found)} match")
+        print(f"{name}: {len(jobs)} jobs checked, {len(found)} match{took}")
         if jobs and not found:
             print("   examples of titles seen: " + " | ".join(j["title"][:50] for j in jobs[:3]))
 
