@@ -132,7 +132,8 @@
       "enabled": true,
       "sites": [
         "linkedin",
-        "indeed"
+        "indeed",
+        "google"
       ],
       "hours_old": 24,
       "results_wanted": 50,

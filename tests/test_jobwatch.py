@@ -119,6 +119,13 @@ class JobSpyTests(unittest.TestCase):
         self.assertEqual(ind["key"], "Indeed:54803ee6fd78d375")      # same as the Indeed email key
         self.assertEqual(ind["company"], "? (via Indeed)")           # empty company does not crash
 
+    def test_google_rows(self):
+        rows = [{"id": "go-abc123", "job_url": "https://www.stepstone.de/stellenangebote--x--1.html",
+                 "title": "Android Developer (m/w/d)", "company": "Acme", "location": "München, Bayern, Germany"}]
+        job = jobwatch.parse_jobspy_rows("google", rows)[0]
+        self.assertEqual(job["key"], "Google:abc123")
+        self.assertEqual(job["company"], "Acme (via Google)")
+
     def test_one_blocked_site_does_not_stop_the_others(self):
         board = {"type": "jobspy", "sites": ["linkedin", "indeed"], "searches": [{"term": "Android", "location": "Germany"}]}
         names = [n for n, _, _ in jobwatch.collect_sources({"companies": [], "job_boards": [board]})]

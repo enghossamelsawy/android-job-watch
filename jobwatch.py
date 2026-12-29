@@ -230,7 +230,7 @@ def fetch_arbeitsagentur(board):
 #      If that happens, the run just skips it and the emails are the backup.
 # ---------------------------------------------------------------------------
 
-JOBSPY_ID_PREFIX = {"linkedin": ("li-", "Linkedin"), "indeed": ("in-", "Indeed")}
+JOBSPY_ID_PREFIX = {"linkedin": ("li-", "Linkedin"), "indeed": ("in-", "Indeed"), "google": ("go-", "Google")}
 
 
 def _clean(value):

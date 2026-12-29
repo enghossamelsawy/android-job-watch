@@ -118,7 +118,7 @@ Remember to renew the token before it expires (GitHub emails you a reminder).
 | **Company career pages** (`companies` in config) | Reads each company's hiring tool directly. Fastest. | none |
 | **Arbeitnow** (`job_boards`) | Free public feed of German jobs, refreshed every hour. | none |
 | **Bundesagentur für Arbeit** (`job_boards`) | Germany's official job search (Jobbörse), searched for "Android". | none |
-| **LinkedIn + Indeed search via [JobSpy](https://github.com/speedyapply/JobSpy)** (`job_boards`, type `jobspy`) | Searches LinkedIn and Indeed for "Android" in Germany, Austria and Switzerland on every run, without logging in. Those sites sometimes block it; then that run just skips it. Note: LinkedIn's and Indeed's terms don't allow automated searching. To turn it off, set `"enabled": false` on the `jobspy` entry in `config.json`. | none |
+| **LinkedIn + Indeed + Google Jobs search via [JobSpy](https://github.com/speedyapply/JobSpy)** (`job_boards`, type `jobspy`) | Searches LinkedIn, Indeed and Google Jobs (which also collects StepStone, XING and many company pages) for "Android" in Germany, Austria and Switzerland on every run, without logging in. Those sites sometimes block it; then that run just skips it. Note: LinkedIn's and Indeed's terms don't allow automated searching. To turn it off, set `"enabled": false` on the `jobspy` entry in `config.json`. | none |
 | **LinkedIn, StepStone, Indeed, XING** (`email_alerts`) | These sites block scrapers, so the bot reads the **job-alert emails** they send you. | Gmail app password + job alerts on each site (see below) |
 
 When you add a new source, the bot saves its current jobs quietly the first time.
