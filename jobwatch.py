@@ -106,6 +106,78 @@ def parse_personio(company, raw, slug):
     return jobs
 
 
+COUNTRY_CODES = {"DE": "Germany", "AT": "Austria", "CH": "Switzerland", "NL": "Netherlands", "PL": "Poland",
+                 "ES": "Spain", "PT": "Portugal", "FR": "France", "GB": "United Kingdom", "IE": "Ireland",
+                 "SE": "Sweden", "DK": "Denmark", "IT": "Italy", "BE": "Belgium", "CZ": "Czechia", "US": "United States"}
+
+
+def parse_workday(company, raw, career_site):
+    """Workday (big companies). career_site = https://<tenant>.wd<N>.myworkdayjobs.com/<site>"""
+    data = json.loads(raw)
+    jobs = []
+    for j in data.get("jobPostings", []):
+        path = j.get("externalPath") or ""
+        loc = j.get("locationsText") or ""
+        if re.fullmatch(r"\d+ locations?", loc.strip().lower()):
+            loc = ""          # "3 Locations": Workday doesn't say which, so we don't filter on it
+        jobs.append(make_job(company, path.rsplit("/", 1)[-1] or path, j.get("title"), loc,
+                             career_site.rstrip("/") + path))
+    return jobs
+
+
+def parse_recruitee(company, raw):
+    data = json.loads(raw)
+    jobs = []
+    for j in data.get("offers", []):
+        loc = j.get("location") or ", ".join(x for x in [j.get("city"), j.get("country")] if x)
+        if j.get("remote") and "remote" not in loc.lower():
+            loc = f"{loc} (remote)".strip()
+        jobs.append(make_job(company, j["id"], j.get("title"), loc, j.get("careers_url") or j.get("url")))
+    return jobs
+
+
+def parse_workable(company, raw):
+    """Workable lists one job once per country; we combine them into one job."""
+    data = json.loads(raw)
+    merged = {}
+    for j in data.get("jobs", []):
+        code = j.get("shortcode") or j.get("url")
+        places = [", ".join(x for x in [l.get("city"), l.get("country")] if x) for l in (j.get("locations") or [])]
+        places = [p for p in places if p] or [", ".join(x for x in [j.get("city"), j.get("country")] if x)]
+        if j.get("telecommuting"):
+            places = [f"{p} (remote)".strip() for p in places]
+        if code in merged:
+            merged[code]["places"] += [p for p in places if p not in merged[code]["places"]]
+        else:
+            merged[code] = {"j": j, "places": places}
+    return [make_job(company, code, m["j"].get("title"), " · ".join(p for p in m["places"] if p),
+                     m["j"].get("url") or m["j"].get("shortlink")) for code, m in merged.items()]
+
+
+def parse_teamtailor(company, raw):
+    data = json.loads(raw)
+    jobs = []
+    for j in data.get("items", []):
+        url = j.get("url") or ""
+        m = re.search(r"/jobs/(\d+)", url)
+        places = []
+        for place in (j.get("_jobposting") or {}).get("jobLocation") or []:
+            a = (place or {}).get("address") or {}
+            country = COUNTRY_CODES.get((a.get("addressCountry") or "").upper(), a.get("addressCountry") or "")
+            places.append(", ".join(x for x in [a.get("addressLocality"), country] if x))
+        jobs.append(make_job(company, m.group(1) if m else j.get("id"), j.get("title"),
+                             " · ".join(p for p in places if p), url))
+    return jobs
+
+
+def http_post_json(url, payload):
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "Accept": "application/json",
+                                          "User-Agent": "android-job-watch/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read().decode("utf-8")
+
+
 def fetch_company(c):
     """Download and parse all open jobs of one company."""
     name, ats, slug = c["name"], c["ats"], c["slug"]
@@ -135,6 +207,29 @@ def fetch_company(c):
     if ats == "personio":
         raw = http_get(f"https://{slug}.jobs.personio.de/xml?language=en")
         return parse_personio(name, raw, slug)
+
+    if ats == "workday":
+        # slug = the career site address, e.g. https://zeissgroup.wd3.myworkdayjobs.com/External
+        m = re.match(r"https?://([^/]+)/(?:[a-z]{2}-[A-Z]{2}/)?([^/?#]+)", slug)
+        if not m:
+            raise ValueError(f"Workday slug must be the career site URL, got {slug}")
+        host, site = m.group(1), m.group(2)
+        tenant = host.split(".")[0]
+        api = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
+        jobs = []
+        for word in ("android", "mobile"):
+            raw = http_post_json(api, {"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": word})
+            jobs += parse_workday(name, raw, f"https://{host}/{site}")
+        return jobs
+
+    if ats == "recruitee":
+        return parse_recruitee(name, http_get(f"https://{slug}.recruitee.com/api/offers/"))
+
+    if ats == "workable":
+        return parse_workable(name, http_get(f"https://apply.workable.com/api/v1/widget/accounts/{slug}"))
+
+    if ats == "teamtailor":
+        return parse_teamtailor(name, http_get(f"https://{slug}.teamtailor.com/jobs.json"))
 
     raise ValueError(f"Unknown ats '{ats}' for {name}")
 

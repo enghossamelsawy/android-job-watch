@@ -46,6 +46,60 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(job["url"], "https://acme.jobs.personio.de/job/9")
 
 
+class NewHiringToolTests(unittest.TestCase):
+    def test_workday(self):
+        raw = json.dumps({"total": 2, "jobPostings": [
+            {"title": "Senior Android Developer", "externalPath": "/job/Munich/Senior-Android-Developer_JR123",
+             "locationsText": "Munich, Germany", "postedOn": "Posted Today"},
+            {"title": "Android Engineer", "externalPath": "/job/x/Android-Engineer_JR9", "locationsText": "3 Locations"}]})
+        a, b = jobwatch.parse_workday("ZEISS", raw, "https://zeissgroup.wd3.myworkdayjobs.com/External")
+        self.assertEqual(a["key"], "ZEISS:Senior-Android-Developer_JR123")
+        self.assertEqual(a["url"], "https://zeissgroup.wd3.myworkdayjobs.com/External/job/Munich/Senior-Android-Developer_JR123")
+        self.assertEqual(b["location"], "")                       # "3 Locations" -> unknown
+        self.assertTrue(jobwatch.is_match(a, FILTERS) and jobwatch.is_match(b, FILTERS))
+
+    def test_workday_url_with_language_part(self):
+        calls = []
+        orig = jobwatch.http_post_json
+        jobwatch.http_post_json = lambda url, payload: (calls.append(url), json.dumps({"jobPostings": []}))[1]
+        try:
+            jobwatch.fetch_company({"name": "X", "ats": "workday", "slug": "https://acme.wd5.myworkdayjobs.com/en-US/Careers"})
+        finally:
+            jobwatch.http_post_json = orig
+        self.assertEqual(calls[0], "https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/jobs")
+
+    def test_recruitee(self):
+        raw = json.dumps({"offers": [{"id": 77, "title": "Android Developer", "location": "Berlin, Germany",
+                                      "remote": True, "careers_url": "https://circula.recruitee.com/o/android"}]})
+        job = jobwatch.parse_recruitee("Circula", raw)[0]
+        self.assertEqual(job["location"], "Berlin, Germany (remote)")
+        self.assertEqual(job["url"], "https://circula.recruitee.com/o/android")
+
+    def test_workable_combines_countries(self):
+        base = {"title": "Senior Mobile Engineer iOS & Android (m/f/d)", "shortcode": "A3981964F7",
+                "url": "https://apply.workable.com/j/A3981964F7", "telecommuting": False}
+        raw = json.dumps({"name": "Hilo", "jobs": [
+            dict(base, locations=[{"country": "Germany", "city": "Berlin"}]),
+            dict(base, locations=[{"country": "Switzerland", "city": "Neuchâtel"}])]})
+        jobs = jobwatch.parse_workable("Hilo", raw)
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0]["location"], "Berlin, Germany · Neuchâtel, Switzerland")
+        self.assertTrue(jobwatch.is_match(jobs[0], FILTERS))
+
+    def test_teamtailor(self):
+        raw = json.dumps({"items": [{"id": "uuid-1", "title": "Senior Android Developer (m/f/d)",
+            "url": "https://appsfactory.teamtailor.com/jobs/8532903-senior-android-developer-m-f-d",
+            "_jobposting": {"jobLocation": [{"address": {"addressLocality": "Leipzig", "addressCountry": "DE"}}]}},
+            {"id": "uuid-2", "title": "Android Embedded Developer (m/f/d)",
+             "url": "https://appsfactory.teamtailor.com/jobs/8532719-android-embedded-developer-m-f-d",
+             "_jobposting": {"jobLocation": [{"address": {"addressLocality": "Zapopan", "addressCountry": "MX"}}]}}]})
+        a, b = jobwatch.parse_teamtailor("Appsfactory", raw)
+        self.assertEqual(a["key"], "Appsfactory:8532903")
+        self.assertEqual(a["location"], "Leipzig, Germany")
+        self.assertTrue(jobwatch.is_match(a, FILTERS))
+        self.assertFalse(jobwatch.is_match(b, FILTERS))            # Mexico
+
+
 class BoardTests(unittest.TestCase):
     def test_arbeitnow(self):
         raw = json.dumps({"data": [

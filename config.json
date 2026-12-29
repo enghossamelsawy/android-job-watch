@@ -114,7 +114,17 @@
     { "name": "Chrono24", "ats": "personio", "slug": "chrono24" },
     { "name": "wehorse", "ats": "personio", "slug": "welearn" },
     { "name": "workidentity", "ats": "personio", "slug": "workidentity" },
-    { "name": "ProGlove", "ats": "personio", "slug": "proglove" }
+    { "name": "ProGlove", "ats": "personio", "slug": "proglove" },
+    { "name": "FlixBus", "ats": "greenhouse", "slug": "flix" },
+    { "name": "Lyft / FREENOW", "ats": "greenhouse", "slug": "lyft" },
+    { "name": "Scalable Capital", "ats": "smartrecruiters", "slug": "ScalableGmbH" },
+    { "name": "Bosch", "ats": "smartrecruiters", "slug": "BoschGroup" },
+    { "name": "M-Way / Relution", "ats": "personio", "slug": "mway" },
+    { "name": "Fairphone", "ats": "personio", "slug": "fairphone" },
+    { "name": "Appsfactory", "ats": "teamtailor", "slug": "appsfactory" },
+    { "name": "Hilo by Aktiia", "ats": "workable", "slug": "hilobyaktiia" },
+    { "name": "Circula", "ats": "recruitee", "slug": "circula" },
+    { "name": "ZEISS", "ats": "workday", "slug": "https://zeissgroup.wd3.myworkdayjobs.com/External" }
   ],
   "job_boards": [
     {

@@ -158,13 +158,17 @@ Add a line to `companies` in `config.json`. You need two things: **which hiring 
 | `jobs.ashbyhq.com/`**company**`/...` | `ashby` | `company` |
 | `jobs.smartrecruiters.com/`**Company**`/...` | `smartrecruiters` | `Company` (keep the capital letters) |
 | **company**`.jobs.personio.de/...` | `personio` | `company` |
+| **company**`.recruitee.com/...` | `recruitee` | `company` |
+| `apply.workable.com/`**company**`/...` | `workable` | `company` |
+| **company**`.teamtailor.com/...` | `teamtailor` | `company` |
+| `company.wd3.myworkdayjobs.com/`**Site**`/...` | `workday` | the whole address up to the site name, e.g. `https://zeissgroup.wd3.myworkdayjobs.com/External` |
 
 Example:
 ```json
 { "name": "Some Startup", "ats": "personio", "slug": "somestartup" }
 ```
 
-If the link goes to the company's own website, or to Workday, SAP SuccessFactors or similar tools, this script
+If the link goes to the company's own website, or to SAP SuccessFactors or JOIN, this script
 can't read it yet. Skip that company or check it by hand.
 
 To test a slug quickly, open the feed in your browser, for example
