@@ -167,22 +167,30 @@ def fetch_arbeitnow(board):
 
 
 def parse_arbeitsagentur(raw):
-    """Bundesagentur für Arbeit. Field names differ a bit between API versions,
-    so we accept both the old and the new names."""
+    """Bundesagentur für Arbeit. In 2026 the API renamed its fields (v6):
+    ergebnisliste / referenznummer / stellenangebotsTitel / firma / stellenlokationen.
+    The old names (stellenangebote / refnr / titel / arbeitgeber / arbeitsort) still work too."""
     data = json.loads(raw)
     jobs = []
-    for j in data.get("stellenangebote", []):
-        ref = j.get("refnr") or j.get("referenznummer") or j.get("hashId")
+    for j in data.get("ergebnisliste") or data.get("stellenangebote") or []:
+        ref = j.get("referenznummer") or j.get("refnr") or j.get("hashId")
         if not ref:
             continue
-        title = (j.get("titel") or j.get("stellenangebotsTitel") or j.get("stellenbezeichnung")
-                 or next((v for k, v in j.items() if "titel" in k.lower() and isinstance(v, str)), None)
-                 or j.get("beruf") or "")
-        place = j.get("arbeitsort") or (j.get("arbeitsorte") or [{}])[0] or {}
-        loc = ", ".join(x for x in [place.get("ort"), place.get("land") or "Deutschland"] if x)
+        title = (j.get("stellenangebotsTitel") or j.get("titel") or j.get("freieBezeichnung")
+                 or j.get("hauptberuf") or j.get("beruf") or "")
+        places = []
+        for p in j.get("stellenlokationen") or []:
+            a = (p or {}).get("adresse") or p or {}
+            if a.get("ort"):
+                places.append(f"{a['ort']}, {(a.get('land') or 'Deutschland').title()}")
+        if not places:
+            old = j.get("arbeitsort") or (j.get("arbeitsorte") or [{}])[0] or {}
+            if old.get("ort"):
+                places.append(f"{old['ort']}, {(old.get('land') or 'Deutschland').title()}")
+        loc = " · ".join(dict.fromkeys(places)) or "Deutschland"
         url = j.get("externeUrl") or f"https://www.arbeitsagentur.de/jobsuche/jobdetail/{ref}"
         job = make_job("Arbeitsagentur", ref, title, loc, url)
-        job["company"] = f"{j.get('arbeitgeber', '?')} (via Arbeitsagentur)"
+        job["company"] = f"{j.get('firma') or j.get('arbeitgeber') or '?'} (via Arbeitsagentur)"
         jobs.append(job)
     return jobs
 
@@ -197,7 +205,7 @@ def fetch_arbeitsagentur(board):
     })
     headers = {"X-API-Key": "jobboerse-jobsuche"}   # public key from the official docs
     last_error = None
-    for path in ("/pc/v4/jobs", "/pc/v6/jobs", "/pc/v4/app/jobs"):  # try each API version
+    for path in ("/pc/v6/jobs", "/pc/v4/app/jobs"):  # v6 is the current API; v4 as a fallback
         try:
             req = urllib.request.Request(f"{base}{path}?{params}",
                                          headers={**headers, "User-Agent": "android-job-watch/1.0"})
@@ -500,9 +508,7 @@ def collect_sources(config):
             for site in board.get("sites", ["linkedin", "indeed"]):
                 yield f"{site.capitalize()} (JobSpy)", (lambda s=site, b=board: fetch_jobspy(s, b)), True
         elif board["type"] == "arbeitsagentur":
-            # The Bundesagentur already searched for "Android" on its side, and its
-            # API sometimes gives only the job category as title, so filter lightly.
-            yield "Arbeitsagentur", (lambda b=board: fetch_arbeitsagentur(b)), "light"
+            yield "Arbeitsagentur", (lambda b=board: fetch_arbeitsagentur(b)), True
 
     alerts = config.get("email_alerts", {})
     if alerts.get("enabled") and alerts.get("sites"):

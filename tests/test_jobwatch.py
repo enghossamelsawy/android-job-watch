@@ -59,6 +59,21 @@ class BoardTests(unittest.TestCase):
         self.assertTrue(jobwatch.is_match(jobs[0], FILTERS))       # Stuttgart, Germany
         self.assertFalse(jobwatch.is_match(jobs[1], FILTERS))      # Amsterdam
 
+    def test_arbeitsagentur_v6_format(self):
+        raw = json.dumps({"ergebnisliste": [
+            {"referenznummer": "12265-534367_JB5328019-S", "stellenangebotsTitel": "Android Entwickler Mobile (m/w/d)",
+             "firma": "FERCHAU GmbH", "stellenlokationen": [{"adresse": {"ort": "Frankfurt am Main", "plz": "60311",
+             "region": "HESSEN", "land": "DEUTSCHLAND"}}]},
+            {"referenznummer": "11949-1-S", "stellenangebotsTitel": "Senior Android Developer", "firma": "AT GmbH",
+             "stellenlokationen": [{"adresse": {"ort": "Linz", "land": "OESTERREICH"}}]}]})
+        a, b = jobwatch.parse_arbeitsagentur(raw)
+        self.assertEqual(a["title"], "Android Entwickler Mobile (m/w/d)")
+        self.assertEqual(a["location"], "Frankfurt am Main, Deutschland")
+        self.assertEqual(a["company"], "FERCHAU GmbH (via Arbeitsagentur)")
+        self.assertEqual(a["url"], "https://www.arbeitsagentur.de/jobsuche/jobdetail/12265-534367_JB5328019-S")
+        self.assertTrue(jobwatch.is_match(a, FILTERS))
+        self.assertTrue(jobwatch.is_match(b, FILTERS))   # Austria is accepted too
+
     def test_arbeitsagentur_old_and_new_field_names(self):
         old = json.dumps({"stellenangebote": [{"refnr": "10000-1-S", "titel": "Android Entwickler (m/w/d)",
                           "arbeitgeber": "Firma GmbH", "arbeitsort": {"ort": "München", "land": "Deutschland"}}]})
