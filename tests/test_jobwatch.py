@@ -272,6 +272,15 @@ class FilterTests(unittest.TestCase):
         for t, l in drop:
             self.assertFalse(jobwatch.is_match(self.job(t, l), FILTERS), (t, l))
 
+    def test_all_levels_and_mobile_titles_pass(self):
+        for title in ["Junior Android Developer", "Android Developer", "Mid Android Developer (m/w/d)",
+                      "Mobile Engineer (iOS/Android)", "Senior Mobile Developer", "App-Entwickler (m/w/d)",
+                      "Software Engineer Mobile"]:
+            self.assertTrue(jobwatch.is_match(self.job(title, "Berlin"), FILTERS), title)
+        for title in ["Werkstudent Android", "Android Intern", "Mobile Sales Manager", "Product Manager Mobile",
+                      "Automobile Engineer", "Mobile Device Management Administrator"]:
+            self.assertFalse(jobwatch.is_match(self.job(title, "Berlin"), FILTERS), title)
+
     def test_intern_does_not_block_international(self):
         self.assertTrue(jobwatch.is_match(self.job("Android Engineer - International Payments", "Berlin"), FILTERS))
 
@@ -288,7 +297,7 @@ class NewJobTests(unittest.TestCase):
         self.orig_notify = jobwatch.notify
         self.orig_boards = (jobwatch.fetch_arbeitnow, jobwatch.fetch_arbeitsagentur)
         self.sent = []
-        jobwatch.notify = lambda jobs: self.sent.append(jobs)
+        jobwatch.notify = lambda jobs, *a: self.sent.append(jobs)
         self.board_jobs = []
         jobwatch.fetch_arbeitnow = lambda b: self.board_jobs
         jobwatch.fetch_arbeitsagentur = lambda b: []

@@ -111,6 +111,53 @@ Remember to renew the token before it expires (GitHub emails you a reminder).
 
 ---
 
+## Match score, Applied tracking and cover letters (optional)
+
+Each job can come as its own Telegram message:
+
+```
+🆕 NavVis: Senior Software Engineer Android (Kotlin) (F/M/D)
+📍 Munich Hybrid (NavVis GmbH)
+⭐ 85% match · Android, Kotlin, Jetpack Compose, Coroutines, Hilt
+  📚 new for you: jenkins
+🔗 https://job-boards.eu.greenhouse.io/navvis/jobs/4835172101
+[✅ Applied] [❌ Not for me]
+[📝 Cover letter]
+```
+
+- **Match score:** the bot opens the job page and checks it against the skills in `match_profile` in `config.json`
+  (each skill has points; edit them to match your CV). It also warns when **fluent German** is asked, and shows
+  **"new for you"** for tools you haven't used yet. All levels count the same (junior, mid, senior).
+  "(title only)" means the job page couldn't be read, so only the title was scored.
+- **✅ Applied / ❌ Not for me:** tap a button and the message updates. Send **/applied** to the bot for your list,
+  **/list** for unanswered jobs from the last 7 days, **/stats** for your numbers.
+- **📝 Cover letter:** with an Anthropic API key, the bot writes a draft for that job, following the `cover_letter` rules
+  in `config.json`. Without a key, it sends a short request you can paste into Claude.
+
+Your Applied list is saved **encrypted** in `tracker.enc`, so it stays private even in a public repo.
+
+### Setup
+1. Add the secret **`TRACKER_KEY`**: any long random text (30+ characters, for example from a password generator).
+   Keep it the same later. A new key means the old list can't be read any more.
+2. Optional, for cover letters written by the bot:
+   - **`ANTHROPIC_API_KEY`**: an API key from https://console.anthropic.com (paid per use, a few cents per letter).
+   - **`MY_CV`**: your CV as plain text (paste the whole text into the secret).
+3. Optional, so button taps are answered within ~10 minutes (otherwise at the next 2-hour run): create a **second**
+   cron-job.org job like in Step 5, but with
+   - schedule: `*/10 8-20 * * *` (every 10 minutes, 08:00-20:59)
+   - request body: `{"ref":"main","inputs":{"mode":"inbox"}}`
+
+   These quick runs only read your button taps (about 20 seconds each) and never look for jobs.
+4. Optional: in Telegram, send **@BotFather** `/setcommands`, choose your bot, and paste
+   ```
+   applied - Jobs you applied to
+   list - Unanswered jobs from the last 7 days
+   stats - Your numbers
+   ```
+   Then the commands appear as a menu in your bot chat.
+
+Without `TRACKER_KEY` everything still works as before: one message with the list of new jobs (now with match scores).
+
 ## Where the jobs come from
 
 | Source | How | Setup needed |

@@ -2,10 +2,13 @@
   "filters": {
     "title_must_have_any": [
       "android",
-      "mobile engineer",
-      "mobile developer",
-      "mobile entwickler",
-      "kotlin"
+      "kotlin",
+      "mobile",
+      "app developer",
+      "app engineer",
+      "app entwickler",
+      "app-entwickler",
+      "appentwickler"
     ],
     "title_must_not_have": [
       "intern",
@@ -23,7 +26,9 @@
       "qa engineer",
       "test engineer",
       "sales",
-      "recruiter"
+      "recruiter",
+      "device management",
+      "mdm"
     ],
     "location_must_have_any": [
       "germany",
@@ -188,5 +193,54 @@
       "xing"
     ],
     "days_back": 2
+  },
+  "match_profile": {
+    "warn_if_fluent_german": true,
+    "target_points": 20,
+    "skills": {
+      "android": 2,
+      "kotlin": 3,
+      "jetpack compose|compose": 3,
+      "clean architecture": 2,
+      "mvi|mvvm|mvp": 1,
+      "coroutines|kotlin flow|stateflow": 2,
+      "hilt|koin|dagger": 1,
+      "room|datastore": 1,
+      "retrofit|rest|graphql": 1,
+      "ble|bluetooth": 2,
+      "mqtt|iot": 1,
+      "espresso|mockk|unit test|ui test": 1,
+      "fastlane|ci/cd|github actions|circleci": 1,
+      "java": 1,
+      "rxjava": 1,
+      "modulari|modularization|modularisation": 1,
+      "material": 1,
+      "fintech|payment|banking": 1,
+      "automotive|car|vehicle": 1,
+      "deep link|deeplink|app links": 1,
+      "mentor|mentoring|code review": 1
+    },
+    "new_for_you": [
+      "kotlin multiplatform|kmp|kmm",
+      "flutter",
+      "react native",
+      "swift|swiftui",
+      "kodein",
+      "jenkins"
+    ]
+  },
+  "cover_letter": {
+    "model": "claude-sonnet-5-5",
+    "rules": [
+      "About 350-420 words, one A4 page. Plain, confident English. Sentences under 25 words. No emojis, no buzzwords like 'passionate' or 'rockstar'.",
+      "Greeting: the recruiter's or hiring manager's name if the posting shows it, else 'Dear <Company> team,'.",
+      "Structure: opening (role, background in automotive diagnostics, fintech and telecom, current role at Carly, one specific reason this company fits) - Carly achievements most relevant to the posting - CHECK24 (plus one line on Vodafone if leadership or scale matters) - honest stack fit - collaboration/leadership - closing with 'Kind regards, Hossam Elsawy'.",
+      "Never invent experience. For tools not used yet (Kotlin Multiplatform, Kodein, Jenkins), name the closest real experience and say he is keen to grow there.",
+      "Do not mention anything time-related: no dates, no availability or start date, no durations.",
+      "Do not mention the migration from Nordic BLE to Kable.",
+      "Do not say he builds AI coding agents or AI tooling. If AI is relevant, say only that he uses AI assistants with markdown instruction and skill files.",
+      "Do not mention leaving or being let go from any employer.",
+      "If the posting is in German, still write in English and add one line at the end offering a German version."
+    ]
   }
 }

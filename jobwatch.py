@@ -20,6 +20,9 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from email.mime.text import MIMEText
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import assistant  # noqa: E402  (match score, Telegram buttons, cover letters)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_FILE = os.path.join(HERE, "config.json")
 SEEN_FILE = os.path.join(HERE, "seen_jobs.json")
@@ -524,10 +527,10 @@ def is_match(job, filters):
     title = job["title"].lower()
     location = job["location"].lower()
 
-    if not any(word in title for word in filters["title_must_have_any"]):
+    # a word must start a word in the title: "mobile" matches "Mobile Engineer" but not "Automobile"
+    if not any(re.search(rf"(?<![a-z0-9]){re.escape(word)}", title) for word in filters["title_must_have_any"]):
         return False
     # whole words only, so "intern" does not block "international"
-    import re
     if any(re.search(rf"\b{re.escape(word)}\b", title) for word in filters.get("title_must_not_have", [])):
         return False
     wanted_places = filters.get("location_must_have_any", [])
@@ -601,6 +604,9 @@ def format_message(new_jobs):
         lines.append(f"• {j['company']}: {j['title']}")
         if j["location"]:
             lines.append(f"  📍 {j['location']}")
+        sl = assistant.score_line(j)
+        if sl:
+            lines.append("  " + sl)
         lines.append(f"  🔗 {j['url']}")
         lines.append("")
     return "\n".join(lines)
@@ -650,8 +656,26 @@ def send_email(text, count):
     return True
 
 
-def notify(new_jobs):
-    notify_text(format_message(new_jobs), len(new_jobs))
+def notify(new_jobs, config=None, tracker=None):
+    """Score the jobs, then send them. With tracking on, each job is its own
+    Telegram message with buttons; email (if set up) still gets one list."""
+    config = config or {}
+    new_jobs = merge_same_job(new_jobs)
+    if config.get("match_profile"):
+        new_jobs = assistant.add_scores(new_jobs, config["match_profile"], http_get)
+    can_button = tracker is not None and os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")
+    if not can_button:
+        notify_text(format_message(new_jobs), len(new_jobs))
+        return
+    assistant.tg("sendMessage", chat_id=os.environ["TELEGRAM_CHAT_ID"],
+                 text=f"🤖 {len(new_jobs)} Android job(s), best match first:")
+    for j in new_jobs:
+        assistant.send_job_with_buttons(j, tracker)
+    try:
+        send_email(format_message(new_jobs), len(new_jobs))
+    except Exception as e:
+        print(f"Notification error: {e}")
+    print(format_message(new_jobs))
 
 
 def notify_text(text, count=0):
@@ -713,6 +737,17 @@ def main():
 
     global EMAIL_NOTIFICATIONS
     EMAIL_NOTIFICATIONS = config.get("email_notifications", True)
+
+    # Your button taps and commands from Telegram (only when tracking is set up)
+    tracker = assistant.load_tracker() if assistant.tracking_enabled() else None
+    if tracker is not None:
+        assistant.handle_updates(tracker, lambda job: assistant.make_cover_letter(job, config.get("cover_letter", {})))
+    elif "--inbox" in sys.argv:
+        print("ℹ️  Buttons are off: add the TRACKER_KEY secret to use them.")
+    if "--inbox" in sys.argv:            # quick run: only answer buttons, don't look for jobs
+        if tracker is not None:
+            assistant.save_tracker(tracker)
+        return
 
     seen = load_seen()
     # A copy of this repo (fork or template) brings the owner's seen_jobs.json along.
@@ -786,18 +821,20 @@ def main():
                     continue
                 fps.add(fp)
                 shown.append(j)
-            notify(sorted(shown, key=lambda j: j["company"]))
+            notify(shown, config, tracker)
         else:
             notify_text("🤖 Job watch is running. No matching Android jobs are open right now.")
     elif first_run and "--alert-on-first-run" not in sys.argv:
         print(f"First run: saved {len(unique)} current matches. You will be alerted about NEW ones from now on.")
     elif new_jobs:
-        notify(new_jobs)
+        notify(new_jobs, config, tracker)
     else:
         print("No new jobs.")
 
     all_fps = {fingerprint(j) for j in unique.values()} - {None}
     save_seen(seen | set(unique) | all_fps | ready_sources | ({repo_marker} if repo_marker else set()))
+    if tracker is not None:
+        assistant.save_tracker(tracker)
 
 
 if __name__ == "__main__":

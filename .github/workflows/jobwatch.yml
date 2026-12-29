@@ -12,9 +12,14 @@ on:
         description: "Send me ALL matching jobs that are open right now (not only new ones)"
         type: boolean
         default: false
+      mode:
+        description: "normal = look for jobs. inbox = only answer Telegram button taps (quick, ~20 s)"
+        type: choice
+        options: [normal, inbox]
+        default: normal
 
 permissions:
-  contents: write            # needed to save seen_jobs.json back to the repo
+  contents: write            # needed to save seen_jobs.json and tracker.enc back to the repo
 
 concurrency:
   group: jobwatch
@@ -48,9 +53,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install JobSpy
+      - name: Install packages
         if: steps.gate.outputs.run == 'true'
-        run: pip install python-jobspy || echo "JobSpy could not be installed; LinkedIn/Indeed search will be skipped"
+        run: |
+          pip install cryptography || echo "cryptography could not be installed; buttons/tracking will be off"
+          if [ "${{ inputs.mode }}" != "inbox" ]; then
+            pip install python-jobspy || echo "JobSpy could not be installed; LinkedIn/Indeed/Google search will be skipped"
+          fi
 
       - name: Check for new jobs
         if: steps.gate.outputs.run == 'true'
@@ -60,9 +69,15 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          TRACKER_KEY: ${{ secrets.TRACKER_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MY_CV: ${{ secrets.MY_CV }}
           SEND_ALL: ${{ inputs.send_all_current }}
+          MODE: ${{ inputs.mode }}
         run: |
-          if [ "$SEND_ALL" = "true" ]; then python jobwatch.py --send-all-current; else python jobwatch.py; fi
+          if [ "$MODE" = "inbox" ]; then python jobwatch.py --inbox
+          elif [ "$SEND_ALL" = "true" ]; then python jobwatch.py --send-all-current
+          else python jobwatch.py; fi
 
       - name: Save what we have seen
         if: steps.gate.outputs.run == 'true'
@@ -72,9 +87,12 @@ jobs:
           # Save our list aside, get the newest repo, then merge both lists.
           # This way two runs never fight over the file.
           for attempt in 1 2 3; do
-            cp seen_jobs.json /tmp/our_seen.json
+            cp seen_jobs.json /tmp/our_seen.json 2>/dev/null || echo "[]" > /tmp/our_seen.json
+            # tracker.enc (your encrypted Applied list): our newest version wins
+            [ -f tracker.enc ] && cp tracker.enc /tmp/our_tracker.enc
             git fetch origin main
             git reset --hard origin/main
+            [ -f /tmp/our_tracker.enc ] && cp /tmp/our_tracker.enc tracker.enc
             python - <<'EOF'
           import json, os
           ours = set(json.load(open("/tmp/our_seen.json")))
@@ -82,6 +100,7 @@ jobs:
           json.dump(sorted(ours | theirs), open("seen_jobs.json", "w"), indent=0)
           EOF
             git add seen_jobs.json
+            [ -f tracker.enc ] && git add tracker.enc
             git diff --cached --quiet && exit 0
             git commit -m "Update seen jobs"
             git push && exit 0
