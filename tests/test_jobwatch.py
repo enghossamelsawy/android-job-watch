@@ -214,6 +214,32 @@ class NewJobTests(unittest.TestCase):
         jobwatch.fetch_arbeitnow, jobwatch.fetch_arbeitsagentur = self.orig_boards
         jobwatch.fetch_jobspy = self.orig_jobspy
 
+    def test_same_job_from_two_sources_is_sent_once(self):
+        old = jobwatch.make_job("N26", 1, "Android Engineer", "Berlin", "u1")
+        direct = jobwatch.make_job("SumUp", 2, "Senior Android Engineer - KMP", "Berlin, Germany", "sumup.com/x")
+        via_li = jobwatch.make_job("Linkedin", 99, "Senior Android Engineer – KMP (m/f/d)", "Berlin", "linkedin/99")
+        via_li["company"] = "SumUp GmbH (via Linkedin)"
+        jobwatch.fetch_company = lambda c: [old]
+        jobwatch.main()                                   # first run
+        jobwatch.fetch_company = lambda c: [old, direct]
+        self.board_jobs = [via_li]                        # LinkedIn copy arrives in the same run
+        jobwatch.main()
+        self.assertEqual([j["key"] for j in self.sent[0]], ["SumUp:2"])   # only the direct link
+        self.sent.clear()
+        jobwatch.fetch_company = lambda c: [old]          # next day: only LinkedIn still lists it
+        via_li2 = dict(via_li, key="Linkedin:100")
+        self.board_jobs = [via_li2]
+        jobwatch.main()
+        self.assertEqual(self.sent, [])                   # recognized as the same job
+
+    def test_different_jobs_are_not_merged(self):
+        a = jobwatch.make_job("Linkedin", 1, "Android Developer", "", "u")
+        a["company"] = "Linkedin alert"
+        self.assertIsNone(jobwatch.fingerprint(a))         # unknown company: never merged
+        b = jobwatch.make_job("SumUp", 1, "Senior Android Engineer - Hardware", "", "u")
+        c = jobwatch.make_job("SumUp", 2, "Senior Android Engineer - KMP", "", "u")
+        self.assertNotEqual(jobwatch.fingerprint(b), jobwatch.fingerprint(c))
+
     def test_copied_repo_starts_fresh(self):
         a = jobwatch.make_job("N26", 1, "Android Engineer", "Berlin", "u1")
         b = jobwatch.make_job("N26", 2, "Senior Android Engineer", "Berlin", "u2")

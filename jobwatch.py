@@ -12,6 +12,7 @@ Only the Python standard library is used. No pip install needed.
 
 import json
 import os
+import re
 import smtplib
 import sys
 import urllib.parse
@@ -383,6 +384,27 @@ def is_match(job, filters):
 
 
 # ---------------------------------------------------------------------------
+# 3b. Same job from two sources (e.g. SumUp's own page AND LinkedIn)
+#     We compare company + title, ignoring things like "(m/w/d)" or "GmbH".
+# ---------------------------------------------------------------------------
+
+UNKNOWN_COMPANIES = {"", "?", "linkedin alert", "indeed alert", "stepstone alert", "xing alert"}
+TITLE_NOISE = r"\((?:m|w|f|d|x|gn|all genders?|div|in|\*|/|\s|,)+\)|\b(?:m/w/d|f/m/d|m/f/d|w/m/d|all genders|gn)\b"
+COMPANY_NOISE = r"\b(?:gmbh|ag|se|kg|ug|co|inc|ltd|llc|bv|sa|sas|plc|group|germany|deutschland)\b"
+
+
+def fingerprint(job):
+    company = re.sub(r"\s*\(via [^)]*\)\s*$", "", job["company"]).lower()
+    company = re.sub(COMPANY_NOISE, " ", company)
+    company = re.sub(r"[^a-z0-9äöüß]+", "", company)
+    if company in UNKNOWN_COMPANIES or not company or company.endswith("alert"):
+        return None          # alert emails don't tell us the company: can't compare safely
+    title = re.sub(TITLE_NOISE, " ", job["title"].lower())
+    title = re.sub(r"[^a-z0-9äöüß]+", " ", title).strip()
+    return f"__fp__:{company}|{title}" if title else None
+
+
+# ---------------------------------------------------------------------------
 # 4. Remember what we already saw
 # ---------------------------------------------------------------------------
 
@@ -577,13 +599,35 @@ def main():
         matches += found
 
     # Same job can appear twice (e.g. SmartRecruiters "android" + "mobile" search)
-    unique = {j["key"]: j for j in matches}
-    new_jobs = [j for k, j in unique.items() if k not in seen and k not in quiet_keys]
+    unique = {}
+    for j in matches:
+        unique.setdefault(j["key"], j)
+
+    # Same job from two different sources: keep the first one. Company career
+    # pages come first in the list, so their direct link wins over LinkedIn etc.
+    known_fps = {fingerprint(j) for k, j in unique.items() if k in seen or k in quiet_keys} - {None}
+    new_jobs, run_fps = [], set()
+    for k, j in unique.items():
+        if k in seen or k in quiet_keys:
+            continue
+        fp = fingerprint(j)
+        if fp and (fp in seen or fp in known_fps or fp in run_fps):
+            continue
+        if fp:
+            run_fps.add(fp)
+        new_jobs.append(j)
 
     if "--send-all-current" in sys.argv:
         # Manual button: send every job that matches right now, even ones sent before.
         if unique:
-            notify(sorted(unique.values(), key=lambda j: j["company"]))
+            shown, fps = [], set()
+            for j in unique.values():
+                fp = fingerprint(j)
+                if fp and fp in fps:
+                    continue
+                fps.add(fp)
+                shown.append(j)
+            notify(sorted(shown, key=lambda j: j["company"]))
         else:
             notify_text("🤖 Job watch is running. No matching Android jobs are open right now.")
     elif first_run and "--alert-on-first-run" not in sys.argv:
@@ -593,7 +637,8 @@ def main():
     else:
         print("No new jobs.")
 
-    save_seen(seen | set(unique) | ready_sources | ({repo_marker} if repo_marker else set()))
+    all_fps = {fingerprint(j) for j in unique.values()} - {None}
+    save_seen(seen | set(unique) | all_fps | ready_sources | ({repo_marker} if repo_marker else set()))
 
 
 if __name__ == "__main__":
